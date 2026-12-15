@@ -3,12 +3,14 @@ window.CONTENT={
   {
    "id": "basic",
    "vi": "Cơ bản",
-   "ko": "기초"
+   "ko": "기초",
+   "seal": "기"
   },
   {
    "id": "life",
    "vi": "Sinh hoạt",
-   "ko": "생활"
+   "ko": "생활",
+   "seal": "생"
   }
  ],
  "cats": [
