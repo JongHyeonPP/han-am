@@ -13,7 +13,8 @@
   const byCat = id => C.sentences.filter(s => s.cat === id);
   const fmt = t => isFinite(t) ? `0:${String(Math.floor(t)).padStart(2, "0")}.${Math.floor((t % 1) * 10)}` : "0:00.0";
   const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase();
-  const src = (id, speed) => `audio/${String(id).padStart(3, "0")}_${speed}.mp3`;
+  const AV = "354423dd"; // version of the audio folder, filled in by .githooks/stamp.js
+  const src = (id, speed) => `audio/${String(id).padStart(3, "0")}_${speed}.mp3?v=${AV}`;
   const matches = q => s => [s.ko, s.sound, s.read, s.vi].some(t => norm(t).includes(q));
 
   /* ---------- views ---------- */
