@@ -66,12 +66,6 @@ main{max-width:1120px;margin:0 auto}
 .cat .bar i{display:block;height:100%;background:var(--dahong)}
 .cat.off{opacity:.72}
 .cat.off .n{color:var(--soft)}
-.about{margin:28px 20px 10px;padding:20px;border-radius:18px;background:var(--card);border:1px solid var(--line)}
-.about h2{font-size:18px}
-.about h2 small{font-size:12.5px;font-weight:400;color:var(--soft);margin-left:6px}
-.about p{margin-top:8px;font-size:14.5px;line-height:1.6;color:#5A4E45}
-.ph{display:inline-block;margin-top:12px;padding:10px 16px;border:1.5px dashed var(--faint);border-radius:999px;color:var(--soft);font-size:14px}
-.ph-t{color:var(--soft);border:1.5px dashed var(--faint);border-radius:10px;padding:10px 12px;display:block}
 
 /* category page */
 .cat-head{display:flex;align-items:center;gap:14px;padding:16px 18px 6px}
@@ -137,8 +131,7 @@ main{max-width:1120px;margin:0 auto}
   .sec-h{padding:0 28px 14px}
   .rail{display:grid;gap:18px;overflow:visible}
   .cat .vi{font-size:16px}
-  .about{margin:36px 28px 40px}
-  .list{grid-template-columns:1fr 1fr;padding:12px 28px 40px;gap:16px}
+    .list{grid-template-columns:1fr 1fr;padding:12px 28px 40px;gap:16px}
   .cat-head{padding:20px 28px 6px}
   .back{padding:18px 28px 0}
 }

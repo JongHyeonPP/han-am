@@ -36,13 +36,7 @@
       <div class="progress-m">${prog}</div>
       ${favs.length ? `<section class="sec"><div class="sec-h"><h2>Câu yêu thích<small>즐겨찾기</small></h2><a href="#/fav">Xem tất cả ›</a></div></section>` : ""}
       <div class="groups">${C.groups.map(g => `<section class="sec"><div class="sec-h"><h2>${esc(g.vi)}<small>${esc(g.ko)}</small></h2></div>
-        <div class="rail">${C.cats.filter(c => c.group === g.id).map(catCard).join("")}</div></section>`).join("")}</div>
-      ${aboutBox()}`;
-  }
-  function aboutBox() {
-    return `<section class="about" id="about"><h2>Về Hàn Âm<small>소개</small></h2>
-      <p class="ph-t">[운영자 소개 문구 자리]</p>
-      <a class="ph">[연락 링크 자리]</a></section>`;
+        <div class="rail">${C.cats.filter(c => c.group === g.id).map(catCard).join("")}</div></section>`).join("")}</div>`;
   }
   function sentenceCard(s, i) {
     const fav = store.get("fav").includes(s.id), done = store.get("done").includes(s.id);
@@ -87,14 +81,13 @@
     stopAll();
     const h = location.hash.slice(1) || "/";
     const [, a, b] = h.split("/");
-    document.querySelectorAll("[data-nav]").forEach(el => el.classList.toggle("on", el.dataset.nav === (a === "fav" ? "fav" : a === "about" ? "about" : "home")));
+    document.querySelectorAll("[data-nav]").forEach(el => el.classList.toggle("on", el.dataset.nav === (a === "fav" ? "fav" : "home")));
     if (a === "c") catView(b);
     else if (a === "fav") listView("Câu yêu thích", "즐겨찾기", C.sentences.filter(s => store.get("fav").includes(s.id)), "Nhấn ★ để lưu câu bạn muốn luyện lại.");
     else if (a === "search") search(decodeURIComponent(b || ""));
-    else if (a === "about") { home(); $("#about").scrollIntoView(); }
     else home();
     if (!new URLSearchParams(location.search).has("demo")) fillDurations();
-    window.scrollTo(0, a === "about" ? window.scrollY : 0);
+    window.scrollTo(0, 0);
   }
 
   /* ---------- audio ---------- */
