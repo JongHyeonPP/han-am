@@ -61,6 +61,13 @@
         <button class="done${done ? " on" : ""}" data-act="done"><i>${done ? "✓" : ""}</i>Đã luyện</button></div>
     </article>`;
   }
+  function fillDurations() {
+    document.querySelectorAll(".s").forEach(card => {
+      const a = new Audio(); a.preload = "metadata";
+      a.onloadedmetadata = () => { const d = $(".dur", card); if (d) d.textContent = fmt(a.duration); };
+      a.src = `audio/${String(card.dataset.id).padStart(3, "0")}_${speedOf(card)}.mp3`;
+    });
+  }
   function catView(id) {
     const c = C.cats.find(x => x.id === id); if (!c) return home();
     app.innerHTML = `<a class="back" href="#/">‹ Chủ đề</a>
@@ -86,6 +93,7 @@
     else if (a === "search") search(decodeURIComponent(b || ""));
     else if (a === "about") { home(); $("#about").scrollIntoView(); }
     else home();
+    if (!new URLSearchParams(location.search).has("demo")) fillDurations();
     window.scrollTo(0, a === "about" ? window.scrollY : 0);
   }
 
@@ -139,6 +147,7 @@
     const id = +card.dataset.id;
     if (t.dataset.speed) {
       $(".seg .on", card).classList.remove("on"); t.classList.add("on");
+      if (!(cur && cur.card === card)) { const a = new Audio(); a.preload = "metadata"; a.onloadedmetadata = () => $(".dur", card).textContent = fmt(a.duration); a.src = `audio/${String(id).padStart(3, "0")}_${speedOf(card)}.mp3`; }
       if (cur && cur.card === card) { const wasPlaying = !audio.paused; load(card); if (wasPlaying) audio.play(); }
       return;
     }
