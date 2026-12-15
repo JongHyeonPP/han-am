@@ -17,28 +17,28 @@ window.CONTENT={
    "group": "basic",
    "vi": "Chào hỏi · Cảm ơn · Xin lỗi",
    "ko": "인사·감사·사과",
-   "img": "img/cat-greeting.jpg"
+   "img": "img/cat-greeting.webp"
   },
   {
    "id": "intro",
    "group": "basic",
    "vi": "Giới thiệu bản thân",
    "ko": "자기소개",
-   "img": "img/cat-intro.jpg"
+   "img": "img/cat-intro.webp"
   },
   {
    "id": "food",
    "group": "life",
    "vi": "Nhà hàng · Quán cà phê",
    "ko": "식당·카페",
-   "img": "img/cat-food.jpg"
+   "img": "img/cat-food.webp"
   },
   {
    "id": "town",
    "group": "life",
    "vi": "Mua sắm · Giao thông",
    "ko": "쇼핑·교통",
-   "img": "img/cat-town.jpg"
+   "img": "img/cat-town.webp"
   }
  ],
  "sentences": [
