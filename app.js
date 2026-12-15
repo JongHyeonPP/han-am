@@ -227,7 +227,7 @@
     const sk = $(".detail .seek"); sk.value = view.p * 1000; sk.style.setProperty("--v", view.p * 100 + "%");
     const box = $(".detail .wave"); if (box.hidden) return;
     box.setAttribute("aria-valuenow", Math.round(view.p * 100));
-    const cv = box.firstElementChild, w = box.clientWidth, h = box.clientHeight, r = window.devicePixelRatio || 1;
+    const cv = box.firstElementChild, { width: w, height: h } = box.getBoundingClientRect(), r = window.devicePixelRatio || 1;
     if (!w || !h) return;
     if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
     const g = cv.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);

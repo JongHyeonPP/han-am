@@ -150,7 +150,8 @@ a.cat:hover .pic::after{animation:petal 1.8s ease-out forwards}
 .wave:focus-visible{outline:2px solid var(--petal);outline-offset:3px}
 .wave canvas{display:block;width:100%;height:100%}
 .wave[hidden]{display:none}
-.time{flex:none;font-size:12.5px;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* fixed box: this font's digits differ in width, and a changing time would resize the waveform beside it */
+.time{flex:none;width:7.8em;text-align:right;font-size:12.5px;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
 .seek{-webkit-appearance:none;appearance:none;display:block;width:100%;height:18px;background:transparent;outline:0;cursor:pointer;--v:0%}
 .seek[hidden]{display:none}
 .seek::-webkit-slider-runnable-track{height:3px;border-radius:3px;background:linear-gradient(to right,var(--accent) var(--v),#DED4C3 var(--v))}
@@ -246,13 +247,12 @@ a.cat:hover .pic::after{animation:petal 1.8s ease-out forwards}
   .cat .vi{font-size:19.5px;margin-top:6px}
   .cat .ko{font-size:14px}
   .back{margin-top:18px}
-  .study-h{flex-wrap:nowrap;gap:20px;padding:8px 0 18px}
+  .study-h{gap:4px 20px;padding:8px 0 18px}
   .study-h img{width:76px;height:76px}
   .study-h h1{font-size:28px}
   .study-h h1 small{font-size:14px;margin-top:4px}
-  .sh-prog{width:auto;flex:none}
-  .sh-prog .bloom{flex-direction:column;align-items:flex-end;gap:2px;font-size:14px}
-  .sh-prog .b-track{flex:none;width:230px}
+  .sh-prog{padding-left:96px}
+  .sh-prog .bloom{max-width:576px;font-size:14px}
   .study{grid-template-columns:minmax(280px,360px) minmax(0,1fr);grid-template-areas:"pick detail";gap:28px;align-items:start}
   .pick{grid-area:pick}
   .detail{grid-area:detail}
@@ -296,4 +296,11 @@ a.cat:hover .pic::after{animation:petal 1.8s ease-out forwards}
   .pager{margin-top:4px}
   .back{margin-top:12px}
   .study-h{padding:4px 0 12px}
+}
+/* the progress sits at the right of the title only where the plum has room beside it */
+@media (min-width:1400px){
+  .study-h{flex-wrap:nowrap}
+  .sh-prog{width:auto;flex:none;padding-left:0}
+  .sh-prog .bloom{flex-direction:column;align-items:flex-end;gap:2px;max-width:none}
+  .sh-prog .b-track{flex:none;width:230px}
 }
