@@ -31,6 +31,8 @@
     fwd: `<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>`,
     down: `<svg viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg>`,
     grid: `<svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></svg>`,
+    help: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.6a2.4 2.4 0 1 1 3.3 2.2c-.6.3-1 .8-1 1.4v.5"/><circle class="dot" cx="12" cy="16.6" r=".4"/></svg>`,
+    close: `<svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>`,
     speaker: `<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>`,
   };
   // progress as a brush stroke whose buds open as sentences are practised
@@ -133,7 +135,7 @@
     const fav = store.get("fav").includes(s.id), done = store.get("done").includes(s.id);
     $(".detail").innerHTML = `<article class="s" data-id="${s.id}">
       <div class="d-top"><span class="d-n">Câu ${i + 1} / ${n}</span><button class="star${fav ? " on" : ""}" data-act="fav" aria-label="Yêu thích">${I.star}</button></div>
-      <div class="ko">${esc(s.ko)}</div><div class="sound">${esc(s.sound)}</div><div class="rd">${esc(s.read)}</div><div class="vi">${esc(s.vi)}</div>
+      <div class="ko">${esc(s.ko)}</div><div class="sound">${esc(s.sound)}</div><div class="rd">${esc(s.read)}<button class="rd-help" data-act="rules">${I.help}Cách đọc</button></div><div class="vi">${esc(s.vi)}</div>
       <div class="player"><button class="play" data-act="play" aria-label="Phát">${I.play}</button>
         <div class="track"><div class="wave" role="slider" tabindex="0" aria-label="Vị trí" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><canvas></canvas></div>
           <input class="seek" type="range" min="0" max="1000" value="0" aria-label="Vị trí" hidden></div>
@@ -325,10 +327,29 @@
       case "prev": if (i > 0) select(view.items[i - 1].id); break;
       case "next": if (i < view.items.length - 1) select(view.items[i + 1].id); break;
       case "rec": toggleRec(); break;
+      case "rules": openRules(); break;
       case "mine": playUrl(mine.get(id)); break;
       case "compare": (async () => { await playUrl(src(id, opt.speed)); await playUrl(mine.get(id)); })(); break;
     }
   });
+  /* the reading rules, from the button after the Vietnamese-letter reading */
+  let rulesBox = null;
+  function openRules() {
+    if (!rulesBox) {
+      rulesBox = document.createElement("dialog");
+      rulesBox.className = "rules";
+      rulesBox.setAttribute("aria-labelledby", "rules-t");
+      rulesBox.innerHTML = `<div class="rules-h"><h2 id="rules-t">Cách đọc phần phiên âm</h2><button data-close aria-label="Đóng">${I.close}</button></div>
+        <div class="rules-b" tabindex="-1">${C.rules.map(sec => `<section><h3>${esc(sec.h)}</h3><ul>${sec.items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join("")}</div>`;
+      // a click on the dimmed backdrop lands on the dialog itself
+      rulesBox.addEventListener("click", e => { if (e.target === rulesBox || e.target.closest("[data-close]")) rulesBox.close(); });
+      document.body.append(rulesBox);
+    }
+    const b = rulesBox.querySelector(".rules-b");
+    rulesBox.showModal();
+    b.scrollTop = 0; b.focus(); // focus the list, not the close button, so arrow keys scroll it
+  }
+
   // drag on the waveform to move through the sentence
   document.addEventListener("pointerdown", e => {
     const w = e.target.closest(".detail .wave"); if (!w || !view) return;
