@@ -15,7 +15,7 @@ function stamp(file, re, fn) {
   if (t !== s) { fs.writeFileSync(file, t); git("add", file); console.log("stamp: updated " + file); }
 }
 // 1. topic pictures named in the data
-stamp("data/content.js", /("img": ")([^"?]+)(?:\?v=[0-9a-f]*)?(")/g, (m, a, p, b) => `${a}${p}?v=${ver(p)}${b}`);
+stamp("data/content.js", /("img":\s*")([^"?]+)(?:\?v=[0-9a-f]*)?(")/g, (m, a, p, b) => `${a}${p}?v=${ver(p)}${b}`);
 // 2. recordings: one version for the whole audio folder
 const audio = git("ls-files", "-s", "audio");
 const av = crypto.createHash("sha1").update(audio).digest("hex").slice(0, 8);

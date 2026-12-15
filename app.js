@@ -13,7 +13,7 @@
   const byCat = id => C.sentences.filter(s => s.cat === id);
   const fmt = t => isFinite(t) ? `0:${String(Math.floor(t)).padStart(2, "0")}.${Math.floor((t % 1) * 10)}` : "0:00.0";
   const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase();
-  const AV = "354423dd"; // version of the audio folder, filled in by .githooks/stamp.js
+  const AV = "f06d0f9d"; // version of the audio folder, filled in by .githooks/stamp.js
   const src = (id, speed) => `audio/${String(id).padStart(3, "0")}_${speed}.mp3?v=${AV}`;
   const matches = q => s => [s.ko, s.sound, s.read, s.vi].some(t => norm(t).includes(q));
 
@@ -59,12 +59,12 @@
     const list = byCat(c.id), done = store.get("done").filter(id => list.some(s => s.id === id)).length;
     const off = list.length === 0;
     return `<a class="cat cat-${c.id}" ${off ? "" : `href="#/c/${c.id}"`}>
-      <span class="pic"><img src="${c.img}" alt="" loading="lazy"></span>
+      <span class="pic${c.img ? "" : " pic-none"}">${c.img ? `<img src="${c.img}" alt="" loading="lazy">` : ""}</span>
       <span class="vi">${esc(c.vi)}</span><span class="ko">${esc(c.ko)}</span>
       ${off ? "" : bloom(done, list.length, `${done}/${list.length} câu`, 3)}</a>`;
   }
   function allMenu() {
-    return `<div class="all"><button class="all-b" data-all aria-expanded="false">${I.grid}Tất cả${I.down}</button>
+    return `<div class="all"><button class="all-b" data-all aria-expanded="false" aria-label="Tất cả">${I.grid}<span>Tất cả</span>${I.down}</button>
       <div class="all-m" hidden>${C.groups.map(g => `<div class="all-g"><b>${esc(g.vi)}<small>${esc(g.ko)}</small></b>${
         C.cats.filter(c => c.group === g.id).map(c => byCat(c.id).length ? `<a href="#/c/${c.id}">${esc(c.vi)}</a>` : `<span>${esc(c.vi)}</span>`).join("")}</div>`).join("")}</div></div>`;
   }
@@ -83,12 +83,16 @@
       <section class="shelf"><div class="cats" role="tabpanel"></div><nav class="pager"></nav></section>`;
     showShelf(g.id, page || 0, 0);
   }
+  // tabs that do not fit scroll sideways, with faded edges
+  function fitTabs() { const t = $(".tabs"); if (t) t.classList.toggle("over", t.scrollWidth > t.clientWidth + 1); }
+  window.addEventListener("resize", fitTabs);
+  if (document.fonts) document.fonts.ready.then(fitTabs); // tab widths change once the title font arrives
   function showShelf(gid, page, dir) {
     const cats = C.cats.filter(c => c.group === gid), pages = Math.ceil(cats.length / PER_SHELF) || 1;
     page = Math.max(0, Math.min(page, pages - 1));
     shelf = { gid, page };
     document.querySelectorAll(".tab").forEach(t => { const on = t.dataset.tab === gid; t.classList.toggle("on", on); t.setAttribute("aria-selected", on); });
-    const on = $(".tab.on"); if (on && on.parentNode.scrollWidth > on.parentNode.clientWidth) on.scrollIntoView({ block: "nearest", inline: "center" });
+    fitTabs(); const on = $(".tab.on"); if (on && $(".tabs").classList.contains("over")) on.scrollIntoView({ block: "nearest", inline: "center" });
     const box = $(".cats");
     box.innerHTML = cats.slice(page * PER_SHELF, (page + 1) * PER_SHELF).map(catCard).join("");
     box.classList.remove("turn-l", "turn-r"); void box.offsetWidth; // restart the page-turn
@@ -342,6 +346,13 @@
     else if (e.target.matches(".wave") && view && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); seekTo(view.p + (e.key === "ArrowRight" ? .05 : -.05)); }
     else if (e.key === "Escape") closeAll();
   });
+
+  // when the tabs do not fit, the mouse wheel moves along them
+  document.addEventListener("wheel", e => {
+    const t = e.target.closest(".tabs");
+    if (!t || t.scrollWidth <= t.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    t.scrollLeft += e.deltaY; e.preventDefault();
+  }, { passive: false });
 
   window.addEventListener("hashchange", route);
   route();
