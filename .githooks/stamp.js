@@ -22,3 +22,15 @@ const av = crypto.createHash("sha1").update(audio).digest("hex").slice(0, 8);
 stamp("app.js", /(const AV = ")[0-9a-f]*(";)/, (m, a, b) => a + av + b);
 // 3. everything the page itself loads (after 1 and 2, so their new versions count)
 stamp("index.html", /((?:src|href|srcset)=")((?![a-z]+:|#)[^"?#]+\.(?:css|js|webp|png|jpg|svg))(?:\?v=[0-9a-f]*)?(")/g, (m, a, p, b) => `${a}${p}?v=${ver(p)}${b}`);
+// 4. files.json: every file the page loads with the start of its git blob id (after 1 to 3).
+//    The Android app compares it with the list it was built with and downloads only the files that changed.
+const ids = {};
+for (const line of git("ls-files", "-s", "index.html", "app.css", "app.js", "data", "img", "audio").split("\n")) {
+  if (!line) continue;
+  const [meta, p] = line.split("\t");
+  ids[p] = meta.split(" ")[1].slice(0, 12);
+}
+const list = JSON.stringify({ files: ids }) + "\n";
+if (!fs.existsSync("files.json") || fs.readFileSync("files.json", "utf8").replace(/\r\n/g, "\n") !== list) {
+  fs.writeFileSync("files.json", list); git("add", "files.json"); console.log("stamp: updated files.json");
+}
