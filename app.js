@@ -28,7 +28,7 @@
   const matches = q => s => [s.ko, s.sound, s.read, s.vi].some(t => norm(t).includes(q));
   // where learners send a recording for free feedback; set once the owner gives the chat link
   // where learners send recordings for free feedback: a messenger shows once its link is filled in
-  const FEEDBACK = [{ app: "Zalo", url: "" }, { app: "KakaoTalk", url: "https://open.kakao.com/o/sGqDDP1i" }].filter(x => x.url);
+  const FEEDBACK = [{ app: "Zalo", url: "https://zaloapp.com/qr/p/i4j8rt47stfp?src=qr" }, { app: "KakaoTalk", url: "https://open.kakao.com/o/sGqDDP1i" }].filter(x => x.url);
 
   /* ---------- views ---------- */
   const I = {
