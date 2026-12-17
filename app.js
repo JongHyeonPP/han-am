@@ -184,7 +184,7 @@
   /* ---------- lists of sentences: search, saved ---------- */
   const row = (s, href, extra = "") => `<li><a class="row" href="${href}"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span>${extra}</span></a><button class="ib say" data-say="${s.id}" aria-label="${t_("play")}">${I.speaker}</button></li>`;
   function search(q) {
-    app.innerHTML = `${subTop("#/", t_("search"))}<label class="search">${I.search}<input type="search" enterkeyhint="search" placeholder="${t_("search_ph")}" value="${esc(q)}" data-search></label><ul class="rows"></ul>`;
+    app.innerHTML = `${subTop("#/", t_("search"))}<label class="search">${I.search}<input type="search" enterkeyhint="search" placeholder="${t_("search_ph")}" value="${esc(q)}" data-search><button type="button" class="s-x" data-sclear aria-label="${t_("clear")}"${q ? "" : " hidden"}>${I.close}</button></label><ul class="rows"></ul>`;
     found(q); if (!q) $("[data-search]").focus();
   }
   function found(q) {
@@ -231,7 +231,18 @@
   const file = () => opt.rate <= SLOW ? "slow" : "normal";
   const pr = () => opt.rate / (file() === "slow" ? SLOW : 1); // playbackRate on that file
   function setRate(r) { opt.rate = r; if (!demo) try { localStorage.setItem("hanam.rate", r); } catch {} }
-  const sel = (attr, opts, cur, name) => `<label class="dd"><select ${attr} aria-label="${name}">${opts.map(([v, t]) => `<option value="${v}"${String(v) === String(cur) ? " selected" : ""}>${t}</option>`).join("")}</select>${I.down}</label>`;
+  // a choice menu: the hidden select keeps the value and its change event, the button opens the choices in a sheet
+  const sel = (attr, opts, cur, name) => { const now = opts.find(([v]) => String(v) === String(cur)) || opts[0];
+    return `<span class="dd"><select ${attr} aria-label="${name}" hidden>${opts.map(([v, t]) => `<option value="${v}"${v === now[0] ? " selected" : ""}>${t}</option>`).join("")}</select><button type="button" class="dd-b" data-dd aria-haspopup="dialog" aria-label="${name}: ${now[1]}"><span>${now[1]}</span>${I.down}</button></span>`; };
+  const ddShow = s => { const b = s.nextElementSibling, t = s.selectedOptions[0].text; b.firstElementChild.textContent = t; b.setAttribute("aria-label", `${s.getAttribute("aria-label")}: ${t}`); };
+  let ddFor = null; // the select or time field the open sheet chooses for
+  function openDd(s) { ddFor = s;
+    sheet(s.getAttribute("aria-label"), `<ul class="rows">${[...s.options].map(o => `<li><button class="row${o.selected ? " on" : ""}" data-ddv="${esc(o.value)}"${o.selected ? ' aria-current="true"' : ""}><span class="r-t">${esc(o.text)}</span>${o.selected ? `<span class="ck">${I.check}</span>` : ""}</button></li>`).join("")}</ul>`); }
+  const two = n => String(n).padStart(2, "0");
+  function openTime(inp) { ddFor = inp; const [h, m] = inp.value.split(":").map(Number);
+    const grid = (k, list, cur) => `<h3>${t_(k)}</h3><div class="tg">${list.map(v => `<button data-tm="${k}" data-v="${v}"${v === cur ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}>${two(v)}</button>`).join("")}</div>`;
+    sheet(t_("s_remind_time"), `<div class="tp">${grid("hour", [...Array(24).keys()], h)}${grid("minute", [...Array(12).keys()].map(i => i * 5), m)}</div>`); }
+  function setField(f, v) { if (f.value === v) return; f.value = v; if (f.tagName === "SELECT") ddShow(f); else f.nextElementSibling.firstElementChild.textContent = v; f.dispatchEvent(new Event("change", { bubbles: true })); }
   const rateSel = attr => sel(attr, RATES.map(r => [r, `${r.toLocaleString(T.code)}×`]), opt.rate, t_("speed"));
   const playBtn = () => `<button class="play" data-act="play" aria-label="${t_("play")}">${I.ring}<span class="ic">${I.play}</span></button>`;
   const waveBox = () => `<div class="wave" role="slider" tabindex="0" aria-label="${t_("position")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><canvas></canvas></div>
@@ -369,7 +380,7 @@
       <h2>${t_("s_lang_display")}</h2><div class="box"><button data-langs>${I.globe}<b>${t_("s_app_lang")}</b><em>${T.name}</em>${I.fwd}</button>
         ${tog("tr", show.tr, I.trans, t_("s_show_tr"))}${T.read ? tog("read", show.read, I.speaker, t_("s_show_read")) : ""}${tog("rom", show.rom, I.aa, t_("s_show_rom"))}</div>
       <h2>${t_("s_practice")}</h2><div class="box"><div class="it">${I.speaker}<b>${t_("s_audio")}</b>${rateSel("data-srate")}</div>
-        ${NATIVE ? `${tog("remind", set.remind, I.bell, t_("s_remind"))}<label class="sub"${set.remind ? "" : " hidden"}><b>${t_("s_remind_time")}</b><input type="time" data-set="time" value="${esc(set.time || "20:00")}"></label>` : ""}</div>
+        ${NATIVE ? `${tog("remind", set.remind, I.bell, t_("s_remind"))}<div class="it sub"${set.remind ? "" : " hidden"}><b>${t_("s_remind_time")}</b><input type="time" data-set="time" value="${esc(set.time || "20:00")}" hidden><button type="button" class="dd-b" data-time aria-haspopup="dialog" aria-label="${t_("s_remind_time")}"><span>${esc(set.time || "20:00")}</span>${I.down}</button></div>` : ""}</div>
       <h2>${t_("s_storage")}</h2><div class="box">${link("#/settings/recordings", I.mic, t_("s_recordings"), "…")}
         ${NATIVE && set.update ? `<div class="it dl">${I.dl}<b>${t_("s_downloads")}</b>${sel('data-set="update"', UPDATES.map(v => [v, t_("up_" + v)]), set.update, t_("s_downloads"))}</div>` : ""}</div>
       <h2>${t_("s_about")}</h2><div class="box">${link("#/settings/about", I.info, t_("s_about_app"))}${link("#/ask", I.chat, t_("ask"))}${link("#/settings/privacy", I.shield, t_("s_privacy"))}${link("#/settings/credits", I.doc, t_("s_credits"))}</div>
@@ -706,6 +717,13 @@
     }
     const sw = on("a[data-swap]"); if (sw) { e.preventDefault(); if (!sw.classList.contains("on")) { trail.pop(); location.replace(sw.getAttribute("href")); } return; }
     if (on("[data-langs]")) return openLangs();
+    const dd = on("[data-dd]"); if (dd) return openDd(dd.previousElementSibling);
+    const tb = on("[data-time]"); if (tb) return openTime(tb.previousElementSibling);
+    const dv = on("[data-ddv]"); if (dv) { const f = ddFor, v = dv.dataset.ddv; closeSheet(() => setField(f, v)); return; }
+    const tm = on("[data-tm]"); if (tm) { // the hour or the minute changes at once; the sheet stays open for the other
+      const [h, m] = ddFor.value.split(":"), v = two(tm.dataset.v); setField(ddFor, tm.dataset.tm === "hour" ? `${v}:${m}` : `${h}:${v}`);
+      for (const x of tm.parentElement.children) { x.classList.toggle("on", x === tm); x.setAttribute("aria-pressed", x === tm); } return; }
+    if (on("[data-sclear]")) { const i = $("[data-search]"); i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); i.focus(); return; }
     const lg = on("button[data-lang]"); if (lg) { const c = lg.dataset.lang; closeSheet(c === T.code ? null : () => { ls.set("lang", c); location.reload(); }); return; }
     if (on("[data-clear]")) { if (confirm(t_("s_rec_ask"))) recs.clear().then(useText); return; }
     const say = on("[data-say]"); if (say) { sayAudio.src = src(pid(say.dataset.say), file()); sayAudio.defaultPlaybackRate = sayAudio.playbackRate = pr(); sayAudio.play().catch(() => {}); return; }
@@ -774,7 +792,7 @@
     at(e); w.addEventListener("pointermove", at); w.addEventListener("pointerup", up); w.addEventListener("pointercancel", up);
   });
   document.addEventListener("input", e => {
-    if (e.target.matches("[data-search]")) { found(e.target.value); history.replaceState(history.state, "", "#/search/" + encodeURIComponent(e.target.value)); trail[trail.length - 1] = location.hash; }
+    if (e.target.matches("[data-search]")) { $("[data-sclear]").hidden = !e.target.value; found(e.target.value); history.replaceState(history.state, "", "#/search/" + encodeURIComponent(e.target.value)); trail[trail.length - 1] = location.hash; }
     else if (e.target.matches(".seek") && view) seekTo(e.target.value / 1000);
   });
   document.addEventListener("keydown", e => {
