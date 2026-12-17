@@ -126,7 +126,9 @@ window.LANG={
 "goal":"Daily goal",
 "goal_aria":"Daily goal: {n} of {m} sentences practiced today",
 "start":"Start learning",
-"phrase":"Today’s phrase"},
+"phrase":"Today’s phrase",
+"quit_q":"Close {brand}?",
+"cancel":"Cancel"},
 "groups":{
 "basic":"Basics",
 "life":"Daily life",

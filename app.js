@@ -351,7 +351,8 @@
   function ask() {
     const about = [["wave", "ask_a1"], ["say", "ask_a2"], ["fan", "ask_a3"], ["home", "ask_a4"], ["cap", "ask_a5"], ["work", "ask_a6"]];
     const tile = { kakao: svg(`<path d="M12 4c5 0 9 3.2 9 7.300s-4 7.3-9 7.300c-.7 0-1.3 0-2-.2L6 21l.8-3.600C4.5 16.1 3 13.9 3 11.3 3 7.2 7 4 12 4z"/>`), zalo: "Zalo" };
-    app.innerHTML = `${subTop("#/settings", t_("ask"))}
+    // reached from settings or from a sentence: back returns to whichever it was
+    app.innerHTML = `${subTop("#/settings", t_("ask")).replace("data-back", trail.length > 1 ? 'data-back="1"' : "data-back")}
       <section class="ask-me"><img src="${$("link[data-maker]").getAttribute("href")}" alt=""><div><h2>${t_("ask_hi")}</h2><p>${t_("ask_me")}</p></div></section>
       <p class="ask-n">${I.trans}${t_("ask_lang")}</p>
       <h2>${t_("ask_about")}</h2><ul class="ask-t">${about.map(([ic, k]) => `<li>${I[ic]}${t_(k)}</li>`).join("")}</ul>
@@ -401,6 +402,25 @@
   function closeSheet(then) { if (!box) return; after = then || null; history.back(); }
   function dropSheet() { if (!box) return; box.close(); box.remove(); box = null; const f = after; after = null; if (f) f(); }
   window.addEventListener("popstate", dropSheet);
+  // the phone's back button in the app (MainActivity calls this): an open sheet closes, a page goes to its parent
+  // the way its own back arrow does, a main tab goes home, and home always asks before closing the app
+  let quit = null;
+  window.hanamBack = () => {
+    if (quit) closeQuit();
+    else if (box) closeSheet();
+    else if ((location.hash.length > 1 ? location.hash : "#/") === "#/") openQuit();
+    else if ($("[data-back]")) $("[data-back]").click();
+    else { trail.length = 0; location.replace("#/"); }
+    return "ok";
+  };
+  function openQuit() {
+    quit = document.createElement("dialog"); quit.className = "quit";
+    quit.innerHTML = `<p>${t_("quit_q")}</p><div><button class="btn line" data-quit="0">${t_("cancel")}</button><button class="btn" data-quit="1">${t_("close")}</button></div>`;
+    quit.addEventListener("click", e => { const b = e.target.closest("[data-quit]"); if (!b && e.target !== quit) return; if (b && b.dataset.quit === "1" && NATIVE && NATIVE.exit) NATIVE.exit(); closeQuit(); });
+    quit.addEventListener("cancel", e => { e.preventDefault(); closeQuit(); });
+    document.body.append(quit); quit.showModal();
+  }
+  function closeQuit() { if (!quit) return; quit.close(); quit.remove(); quit = null; }
   const openLangs = () => sheet(t_("language"), `<ul class="rows">${LANGS.map(l => `<li><button class="row${l.code === T.code ? " on" : ""}" data-lang="${l.code}" lang="${l.code}"><span class="r-t">${l.name}</span>${l.code === T.code ? `<span class="ck">${I.check}</span>` : ""}</button></li>`).join("")}</ul>`);
   const openRules = () => sheet(t_("rules_t"), T.rules.map(sec => `<section class="rules"><h3>${esc(sec.h)}</h3><ul>${sec.items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join(""));
 

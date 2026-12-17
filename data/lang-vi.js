@@ -126,7 +126,9 @@ window.LANG={
 "goal":"Mục tiêu hôm nay",
 "goal_aria":"Mục tiêu hôm nay: đã luyện {n}/{m} câu",
 "start":"Bắt đầu học",
-"phrase":"Câu hôm nay"},
+"phrase":"Câu hôm nay",
+"quit_q":"Đóng {brand}?",
+"cancel":"Hủy"},
 "groups":{
 "basic":"Cơ bản",
 "life":"Sinh hoạt",

@@ -365,4 +365,10 @@ main{flex:1;display:flex;flex-direction:column;padding:0 var(--pad) 24px}
 .rules h3{font-size:17px;color:var(--accent)}
 .rules li{padding:7px 0;font-size:15.5px;line-height:1.55;border-bottom:1px solid #EFE6D8}
 .rules li:last-child{border:0}
+/* closing the app from home */
+.quit{width:calc(100% - 56px);max-width:320px;margin:auto;padding:22px 18px 16px;border:0;border-radius:16px;background:var(--card);color:var(--ink)}
+.quit::backdrop{background:rgba(48,37,30,.42)}
+.quit p{text-align:center;font:600 18px/1.4 var(--body)}
+.quit div{display:flex;gap:10px;margin-top:18px}
+.quit .btn{min-height:48px;font-size:16px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
