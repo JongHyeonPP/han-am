@@ -1,170 +1,214 @@
-(() => {
-  const C = window.CONTENT;
+// Korean practice app. Korean content: data/content.js; everything in the learner's language: data/lang-<code>.js
+(async () => {
   const $ = (s, r = document) => r.querySelector(s);
   const app = $("#app");
   const qs = new URLSearchParams(location.search);
   const demo = qs.has("demo");
   // the Android app adds window.HanAmApp; ?demo&app fakes it for design screenshots
-  const NATIVE = window.HanAmApp || (demo && qs.has("app") ? { fake: true, settings: () => '{"remind":true,"time":"20:00","cell":false,"update":"wifi","version":"1.2"}' } : null);
-  const mem = { done: [1, 2], fav: [] }; // ?demo (design screenshots) keeps progress here instead of localStorage
+  const NATIVE = window.HanAmApp || (demo && qs.has("app") ? { fake: true, settings: () => '{"remind":true,"time":"20:00","cell":false,"update":"wifi","version":"1.3"}' } : null);
+  const mem = { done: [1, 2, 3, 4, 258, 25, 26], fav: [2, 27] }; // ?demo (design screenshots) keeps progress here instead of localStorage
+  const ls = {
+    get(k) { if (demo) return null; try { return localStorage.getItem("hanam." + k); } catch { return null; } },
+    set(k, v) { if (!demo) try { localStorage.setItem("hanam." + k, v); } catch {} },
+  };
   const store = {
-    get(k) { if (demo) return [...mem[k]]; try { return JSON.parse(localStorage.getItem("hanam." + k)) || []; } catch { return []; } },
-    set(k, v) { if (demo) mem[k] = v; else localStorage.setItem("hanam." + k, JSON.stringify(v)); },
+    get(k) { if (demo) return [...(mem[k] || [])]; try { return JSON.parse(ls.get(k)) || []; } catch { return []; } },
+    set(k, v) { if (demo) mem[k] = v; else ls.set(k, JSON.stringify(v)); },
     toggle(k, id) { const a = store.get(k); const i = a.indexOf(id); i < 0 ? a.push(id) : a.splice(i, 1); store.set(k, a); return i < 0; },
   };
+
+  /* ---------- language: the chosen one, else the phone's, else English ---------- */
+  const LANGS = [...document.querySelectorAll("link[data-lang]")].map(l => ({ code: l.dataset.lang, name: l.title, src: l.getAttribute("href") }));
+  const pickLang = () => {
+    for (const w of [qs.get("lang"), ls.get("lang"), ...(navigator.languages || [navigator.language || "en"])]) {
+      const f = w && LANGS.find(l => l.code === w || l.code === w.split("-")[0]); if (f) return f;
+    }
+    return LANGS.find(l => l.code === "en");
+  };
+  // learners from before there was a choice of language used the Vietnamese edition: they keep it
+  if (!ls.get("lang") && (ls.get("done") || ls.get("fav"))) ls.set("lang", "vi");
+  const lang = pickLang();
+  await new Promise((res, rej) => { const t = document.createElement("script"); t.src = lang.src; t.onload = res; t.onerror = rej; document.head.append(t); });
+  const C = window.CONTENT, T = window.LANG, BRAND = T.ui.brand;
+  const t_ = (k, v = {}) => (T.ui[k] || k).replace(/\{(\w+)\}/g, (m, n) => n in v ? v[n] : n === "brand" ? BRAND : m);
+  document.documentElement.lang = T.code;
+  document.title = `${BRAND} · ${t_("doc_title")}`;
+  for (const x of C.sentences) { const [tr, tip, read] = T.s[x.id]; x.tr = tr; x.tip = tip; x.read = read || ""; }
+  for (const p of C.pairs) { [p.tr, p.tip] = T.pairs[p.id]; for (const w of p.sets.flat()) { const [tr, , read] = T.w[w.id]; w.tr = tr; w.read = read || ""; } }
+  for (const g of C.groups) g.tr = T.groups[g.id];
+  for (const c of C.cats) c.tr = T.cats[c.id];
+
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const byCat = id => C.sentences.filter(s => s.cat === id);
-  const fmt = t => isFinite(t) ? `0:${String(Math.floor(t)).padStart(2, "0")}.${Math.floor((t % 1) * 10)}` : "0:00.0";
-  const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase();
+  const fmt = t => { t = isFinite(t) ? t : 0; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`; };
+  const fmtD = t => fmt(t > 0 ? Math.max(1, Math.round(t)) : 0); // a whole length, rounded
+  const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().normalize("NFC");
   const AV = "3249ac02"; // version of the audio folder, filled in by .githooks/stamp.js
   const src = (id, speed) => typeof id === "string" ? `audio/w/${id}_${speed}.mp3?v=${AV}` : `audio/${String(id).padStart(3, "0")}_${speed}.mp3?v=${AV}`;
   const pid = v => /^\d+$/.test(v) ? +v : v; // ids in the page: numbers for sentences, w001 for words
-  // the difficult sounds come after the groups as one more tab; each contrast is one card
-  const PAIRS = C.pairs || [];
-  const AM = { id: "am", vi: "Âm khó", ko: "어려운 소리", seal: "음" };
-  const GROUPS = PAIRS.length ? [...C.groups, AM] : C.groups;
+  const PAIRS = C.pairs;
   const wordsOf = p => p.sets.flat();
   const glyph = t => esc(t).replace(/^받침 /, "<small>받침</small>");
-  const matches = q => s => [s.ko, s.sound, s.read, s.vi].some(t => norm(t).includes(q));
-  // where learners send a recording for free feedback; set once the owner gives the chat link
-  // where learners send recordings for free feedback: a messenger shows once its link is filled in
-  // the app 1.2 and later: how new content is fetched (older apps only have the mobile-data switch)
-  const UPDATES = [["wifi", "Chỉ khi có Wi-Fi"], ["cell", "Wi-Fi và dữ liệu di động"], ["off", "Không tự động tải"]];
-  const FEEDBACK = [{ app: "Zalo", url: "https://zaloapp.com/qr/p/i4j8rt47stfp?src=qr" }, { app: "KakaoTalk", url: "https://open.kakao.com/o/sGqDDP1i" }].filter(x => x.url);
+  const matches = q => s => [s.ko, s.sound, s.rom, s.read, s.tr].some(t => norm(t).includes(q));
+  const FEEDBACK = [{ k: "kakao", app: t_("kakao"), url: "https://open.kakao.com/o/sGqDDP1i" }, { k: "zalo", app: "Zalo", url: "https://zaloapp.com/qr/p/i4j8rt47stfp?src=qr" }];
+  const UPDATES = ["wifi", "cell", "off"]; // how the app (1.2 and later) fetches new content
 
-  /* ---------- views ---------- */
-  const I = {
-    search: `<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/></svg>`,
-    star: `<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.2 5.6.7-4.1 3.9 1 5.6L12 16.5l-5 2.7 1-5.6-4.1-3.9 5.6-.7z"/></svg>`,
-    play: `<svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>`,
-    pause: `<svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>`,
-    loop: `<svg viewBox="0 0 24 24"><path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H19l-3-3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H5l3 3"/></svg>`,
-    cont: `<svg viewBox="0 0 24 24"><path d="M4 7h10M4 12h10M4 17h6"/><path d="M16 14.5v6l5-3z"/></svg>`,
-    mic: `<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>`,
-    mine: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10 8.5v7l5.5-3.5z"/></svg>`,
-    cmp: `<svg viewBox="0 0 24 24"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg>`,
-    send: `<svg viewBox="0 0 24 24"><path d="M20.5 3.5L10 14M20.5 3.5l-6.5 17-4-6.5-6.5-4z"/></svg>`,
-    back: `<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>`,
-    fwd: `<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>`,
-    down: `<svg viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg>`,
-    grid: `<svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></svg>`,
-    help: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.6a2.4 2.4 0 1 1 3.3 2.2c-.6.3-1 .8-1 1.4v.5"/><circle class="dot" cx="12" cy="16.6" r=".4"/></svg>`,
-    close: `<svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>`,
-    speaker: `<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>`,
-    chat: `<svg viewBox="0 0 24 24"><path d="M4.5 5.5h15v10h-8l-4.5 3.5v-3.5h-2.5z"/></svg>`,
-    ring: `<svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="28"/></svg>`,
+  // what is shown with a sentence; the native reading exists only where it was checked by hand
+  const show = { tr: ls.get("show.tr") !== "0", rom: ls.get("show.rom") ? ls.get("show.rom") === "1" : !T.read, read: T.read && ls.get("show.read") !== "0" };
+  const setShow = (k, on) => { show[k] = on; ls.set("show." + k, on ? "1" : "0"); };
+
+  /* ---------- practice record: which sentences on which day ---------- */
+  const day = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const log = {
+    get() { if (demo) return { [day()]: [4, 3, 2], [day(new Date(Date.now() - 864e5))]: [1, 25] }; try { return JSON.parse(ls.get("log")) || {}; } catch { return {}; } },
+    put(id, on) { const l = log.get(), k = day(), a = (l[k] || []).filter(x => x !== id); if (on) a.push(id); if (a.length) l[k] = a; else delete l[k]; ls.set("log", JSON.stringify(l)); },
   };
-  // progress as a brush stroke whose buds open as sentences are practised
-  const PET = [0, 72, 144, 216, 288].map(a => `<ellipse class="b-pet" cx="0" cy="-5.6" rx="4.3" ry="5.9" transform="rotate(${a})"/>`).join("");
-  const flower = open => `<svg viewBox="-12 -12 24 24">${open
-    ? PET + `<circle class="b-ctr" cx="0" cy="0" r="2.9"/>`
-    : `<path class="b-cal" d="M-2.6 3.2 Q0 6.4 2.6 3.2"/><ellipse class="b-bud" cx="0" cy="-.4" rx="3.6" ry="4.4"/>`}</svg>`;
-  function bloom(done, total, label, n = 5) {
-    const p = total ? done / total : 0;
-    return `<div class="bloom">${label ? `<span>${label}</span>` : ""}<span class="b-track"><i style="clip-path:inset(0 ${(100 - p * 100).toFixed(1)}% 0 0)"></i>${
-      Array.from({ length: n }, (_, i) => `<b style="left:${(i / (n - 1) * 100).toFixed(1)}%">${flower(p > 0 && i / (n - 1) <= p + 1e-9)}</b>`).join("")}</span></div>`;
-  }
-  // ‹ 1 2 3 › ; attr names what the buttons turn (list rows or category pages)
-  function pager(pages, page, attr) {
-    if (pages < 2) return "";
-    return `<button ${attr}="${page - 1}"${page ? "" : " disabled"} aria-label="Trang trước">${I.back}</button>${
-      Array.from({ length: pages }, (_, k) => `<button ${attr}="${k}"${k === page ? ' class="on" aria-current="page"' : ""}>${k + 1}</button>`).join("")
-    }<button ${attr}="${page + 1}"${page < pages - 1 ? "" : " disabled"} aria-label="Trang sau">${I.fwd}</button>`;
-  }
+  function setDone(id, on) { const a = store.get("done").filter(x => x !== id); if (on) a.push(id); store.set("done", a); log.put(id, on); }
+  const countDone = list => { const d = new Set(store.get("done")); return list.filter(s => d.has(s.id)).length; };
 
-  /* home: one tab per group, its topics as a 3 x 2 page of drawings */
-  const PER_SHELF = 6;
-  const homeHash = (gid, page) => gid === C.groups[0].id && !page ? "#/" : `#/g/${gid}${page ? "/" + (page + 1) : ""}`;
-  let shelf = null; // {gid, page}
-  function pairCard(p) {
-    const list = wordsOf(p), done = store.get("done").filter(id => list.some(w => w.id === id)).length;
-    return `<a class="cat cat-am" href="#/am/${p.id}">
-      <span class="pic glyph"><span>${glyph(p.title)}</span></span>
-      <span class="vi">${esc(p.vi)}</span><span class="ko">${esc(p.ko)}</span>
-      ${bloom(done, list.length, `${done}/${list.length} từ`, 3)}</a>`;
-  }
-  function catCard(c) {
-    const list = byCat(c.id), done = store.get("done").filter(id => list.some(s => s.id === id)).length;
-    const off = list.length === 0;
-    return `<a class="cat cat-${c.id}" ${off ? "" : `href="#/c/${c.id}"`}>
-      <span class="pic${c.img ? "" : " pic-none"}">${c.img ? `<img src="${c.img}" alt="" loading="lazy">` : ""}</span>
-      <span class="vi">${esc(c.vi)}</span><span class="ko">${esc(c.ko)}</span>
-      ${off ? "" : bloom(done, list.length, `${done}/${list.length} câu`, 3)}</a>`;
-  }
-  function allMenu() {
-    return `<div class="all"><button class="all-b" data-all aria-expanded="false" aria-label="Tất cả">${I.grid}<span>Tất cả</span>${I.down}</button>
-      <div class="all-m" hidden>${GROUPS.map(g => `<div class="all-g" data-g="${g.id}"><button class="all-h" data-allg aria-expanded="false">${esc(g.vi)}<small>${esc(g.ko)}</small>${I.down}</button><div class="all-l">${
-        g === AM ? PAIRS.map(p => `<a href="#/am/${p.id}">${esc(p.title)}</a>`).join("") :
-        C.cats.filter(c => c.group === g.id).map(c => byCat(c.id).length ? `<a href="#/c/${c.id}">${esc(c.vi)}</a>` : `<span>${esc(c.vi)}</span>`).join("")}</div></div>`).join("")}</div></div>`;
-  }
-  // on phones the menu shows the groups folded: one group open at a time, the one on screen first
-  function openGroup(gid) {
-    document.querySelectorAll(".all-g").forEach(g => { const on = g.dataset.g === gid; g.classList.toggle("open", on); g.firstElementChild.setAttribute("aria-expanded", on); });
-  }
-  function home(gid, page) {
-    const total = C.sentences.length, done = store.get("done").length;
-    const g = GROUPS.find(x => x.id === gid) || GROUPS[0];
+  /* ---------- pieces ---------- */
+  const svg = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+  const gear = () => { // eight teeth round a ring
+    let d = "";
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, p = (r, b) => `${(12 + r * Math.cos(b)).toFixed(2)} ${(12 + r * Math.sin(b)).toFixed(2)}`; d += `${i ? "L" : "M"}${p(7.2, a - .27)}L${p(9.6, a - .18)}L${p(9.6, a + .18)}L${p(7.2, a + .27)}`; }
+    return svg(`<circle cx="12" cy="12" r="3"/><path d="${d}z"/>`);
+  };
+  const I = {
+    search: svg(`<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/>`),
+    mark: svg(`<path d="M6 3.8h12v16.4l-6-4.6-6 4.6z"/>`),
+    play: svg(`<path d="M8 5.5v13l11-6.5z"/>`),
+    pause: svg(`<rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/>`),
+    loop: svg(`<path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H19l-3-3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H5l3 3"/>`),
+    cont: svg(`<path d="M4 7h12M4 12h8M4 17h6"/><path d="M14.5 11.5v7l6-3.5z" fill="currentColor"/>`),
+    mic: svg(`<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9.5 21h5"/>`),
+    stop: svg(`<rect x="6.5" y="6.5" width="11" height="11" rx="1.5" fill="currentColor"/>`),
+    cmp: svg(`<path d="M4 8.5h15l-3.5-3.5M20 15.5H5l3.5 3.5"/>`),
+    share: svg(`<path d="M12 15V3.5M8 7l4-3.8L16 7M6.5 10.5H4.8v10h14.4v-10h-1.7"/>`),
+    back: svg(`<path d="M15 5l-7 7 7 7"/>`),
+    fwd: svg(`<path d="M9 5l7 7-7 7"/>`),
+    down: svg(`<path d="M6 9.5l6 6 6-6"/>`),
+    help: svg(`<circle cx="12" cy="12" r="9"/><path d="M9.7 9.6a2.4 2.4 0 1 1 3.3 2.2c-.6.3-1 .8-1 1.4v.5"/><circle class="dot" cx="12" cy="16.6" r=".5"/>`),
+    close: svg(`<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>`),
+    speaker: svg(`<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>`),
+    chat: svg(`<path d="M4.5 5.5h15v10h-8l-4.5 3.5v-3.5h-2.5z"/>`),
+    list: svg(`<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M10.5 8.2h6M10.5 12h6M10.5 15.8h6"/><path d="M7.3 8.2h.01M7.3 12h.01M7.3 15.8h.01" stroke-width="2.2"/>`),
+    bulb: svg(`<path d="M9.3 18.2h5.4M10 21h4M9.3 18c0-2-2.5-3-2.5-6a5.2 5.2 0 0 1 10.4 0c0 3-2.5 4-2.5 6M12 2v1.8M4.4 5.2l1.3 1.1M19.6 5.2l-1.3 1.1M2.6 12h1.6M19.8 12h1.6"/>`),
+    globe: svg(`<circle cx="12" cy="12" r="9"/><path d="M3 12h18M4.5 7.500h15M4.5 16.500h15"/><ellipse cx="12" cy="12" rx="4.2" ry="9"/>`),
+    gear: gear(),
+    home: svg(`<path d="M3.5 11.500L12 4l8.5 7.500M5.8 9.800V20h4.400v-5.500h3.600V20h4.400V9.8"/>`),
+    book: svg(`<path d="M12 6.500C9.8 4.8 6.8 4.5 3 4.800v13.400c3.8-.3 6.8 0 9 1.7 2.2-1.7 5.2-2 9-1.700V4.800c-3.8-.3-6.8 0-9 1.700zM12 6.500v13.4"/>`),
+    chart: svg(`<path d="M4 20v-3M8 20v-6M12 20v-9M16 20V8M20 20V4"/>`),
+    wave: svg(`<path d="M3 11v2M6.5 8.500v7M10 5v14M13.5 8v8M17 10v4M20.5 11v2"/>`),
+    trans: svg(`<path d="M2.5 5.500h10M7.5 3v2.500M10.5 5.500c-1 4-4 6.5-7.5 8M4.8 8.500c1.5 2.5 3.5 4 5.7 5M12 21l4.7-11 4.8 11M13.7 17.500h6"/>`),
+    bell: svg(`<path d="M5 17.500c1.5-1.5 1.7-3.5 1.7-6.500a5.3 5.3 0 0 1 10.6 0c0 3 .2 5 1.7 6.500zM10 20.500h4M12 3.500v2"/>`),
+    dl: svg(`<path d="M12 3.500V15M8 11.200l4 4 4-4M3.5 15v5.500h17V15"/>`),
+    info: svg(`<circle cx="12" cy="12" r="9"/><path d="M12 11v5.6"/><circle class="dot" cx="12" cy="7.7" r=".5"/>`),
+    shield: svg(`<path d="M12 2.800l7.5 2.700v6c0 4.7-3.2 8-7.5 9.8-4.3-1.8-7.5-5.1-7.5-9.800v-6z"/>`),
+    doc: svg(`<path d="M6 3h8.500L19 7.500V21H6zM14.5 3v4.500H19M9.2 12.500h6.500M9.2 16.500h6.5"/>`),
+    aa: svg(`<text x="12" y="17.5" text-anchor="middle" font-size="16" fill="currentColor" stroke="none">Aa</text>`),
+    out: svg(`<path d="M11 5.5H5v13.500h13.500V13M14.5 4H20v5.500M20 4l-9 9"/>`),
+    clock: svg(`<circle cx="12" cy="12" r="9"/><path d="M12 6.800V12l3.5 2.5"/>`),
+    say: svg(`<path d="M12 4c5 0 9 3.2 9 7.300s-4 7.3-9 7.300c-1 0-2-.1-3-.4L4.5 20.500l1-3.800C3.9 15.3 3 13.4 3 11.3 3 7.2 7 4 12 4z"/><path d="M8.2 11.400h.01M12 11.400h.01M15.8 11.400h.01" stroke-width="2.2"/>`),
+    fan: svg(`<path d="M2.5 11.500a12 12 0 0 1 19 0L12 19zM12 19L7.2 8.300M12 19V6.900M12 19l4.8-10.700M8.3 16a5 5 0 0 1 7.4 0"/>`),
+    cap: svg(`<path d="M12 5L2 9.800l10 4.7 10-4.700zM6 12v4.500c3.5 2.7 8.5 2.7 12 0V12M22 9.800v6"/>`),
+    work: svg(`<rect x="3" y="7.5" width="18" height="12.5" rx="2"/><path d="M8.5 7.500V4.500h7v3M3 13h18M11 12v2.200h2V12"/>`),
+    check: svg(`<path d="M6.5 12.500l3.8 3.8 7.5-8.3"/>`),
+    ring: `<svg class="ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28"/></svg>`,
+  };
+  const bar = (a, b) => `<span class="bar"><i style="width:${b ? (a / b * 100).toFixed(1) : 0}%"></i></span>`;
+  const searchBox = () => `<a class="search" href="#/search">${I.search}<span>${t_("search_ph")}</span></a>`;
+  // a page of its own: back arrow and title, no header and no bottom menu
+  const subTop = (to, text) => `<div class="s-top"><a class="ib" href="${to}" data-back aria-label="${t_("back")}">${I.back}</a><h1>${text}</h1></div>`;
+  const tabs = l => `<div class="tabs" role="tablist">${l.map(([href, text, on, ic]) => `<a href="${href}" role="tab" data-swap${on ? ' class="on" aria-selected="true"' : ""}>${ic || ""}${text}</a>`).join("")}</div>`;
+
+  /* ---------- home ---------- */
+  function home() {
+    // a sentence a day from the everyday groups: the others often need their topic to make sense
+    const pool = C.sentences.filter(x => ["basic", "life"].includes(C.cats.find(c => c.id === x.cat).group));
+    const s = pool[Math.floor(Date.parse(day()) / 864e5) * 37 % pool.length], on = store.get("fav").includes(s.id);
+    const last = demo ? (qs.has("back") ? 25 : 0) : +ls.get("last"), l = C.sentences.find(x => x.id === last);
+    const img = (a, id) => (a.find(x => x.id === id) || {}).img;
+    const pic = (href, src, text) => `<a href="${href}">${src ? `<img src="${src}" alt="">` : ""}<b>${text}</b></a>`;
+    view = { items: [s], base: "", sel: s.id, p: 0, mini: true };
     app.innerHTML = `
-      <section class="hero"><h1>Nói tiếng Hàn <br>tự nhiên hơn</h1>
-        <div class="ko-line">한국어를 더 자연스럽게</div>
-        <p>Nghe giọng người Hàn, đọc theo phiên âm tiếng Việt, ghi âm và so sánh.</p>
-        <div class="hero-row"><label class="search">${I.search}<input type="search" placeholder="Tìm câu tiếng Hàn hoặc tiếng Việt" data-search></label>
-          ${bloom(done, total, `Đã luyện ${done}/${total} câu`)}</div>
-      </section>
-      <div class="tabs-w"><div class="tabs" role="tablist">${GROUPS.map(x => `<button class="tab" role="tab" data-tab="${x.id}"><span class="seal">${esc(x.seal)}</span>${esc(x.vi)}</button>`).join("")}</div>
-        ${GROUPS.length >= 5 ? allMenu() : ""}</div>
-      <section class="shelf"><div class="cats" role="tabpanel"></div><nav class="pager"></nav></section>`;
-    showShelf(g.id, page || 0, 0);
+      <section class="hero"><h1>${t_("hero").split("|").map(esc).join("<br>")}</h1></section>
+      ${searchBox()}
+      ${l ? goOn(l) : ""}
+      <section class="today detail"><div class="t-h"><h2>${t_("today")}</h2><button class="ib mark${on ? " on" : ""}" data-act="fav" aria-label="${t_("save")}" aria-pressed="${on}">${I.mark}</button></div>
+        <div class="ko" lang="ko">${esc(s.ko)}</div><p class="tr">${esc(s.tr)}</p>
+        ${player()}
+        <a class="btn" href="#/c/${s.cat}/${s.id}">${I.mic}${t_("practice_speaking")}</a></section>
+      <section class="h-top"><div class="h-h"><h2>${t_("by_topic_home")}</h2><a href="#/practice">${t_("view_all")}${I.fwd}</a></div>
+        <div class="h-pics">${pic("#/c/greeting", img(C.cats, "greeting"), t_("h_greet"))}${pic("#/c/food", img(C.cats, "food"), t_("h_food"))}${pic("#/g/travel", img(C.groups, "travel"), t_("h_travel"))}</div></section>
+      <a class="h-am" href="#/practice/sounds"><span class="seal" lang="ko">ㄱ</span><span><b>${t_("tricky")}</b><small lang="ko">ㄱ · ㄲ · ㅋ</small></span>${I.fwd}</a>`;
+    loadWave(); watch();
   }
-  // tabs that do not fit scroll sideways; an edge fades only while there are more tabs beyond it
-  function fitTabs() {
-    const t = $(".tabs"); if (!t) return;
-    const over = t.scrollWidth > t.clientWidth + 1;
-    t.classList.toggle("fl", over && t.scrollLeft > 1);
-    t.classList.toggle("fr", over && t.scrollLeft < t.scrollWidth - t.clientWidth - 1);
-  }
-  function showTab() { // the chosen tab to the middle of the bar, without moving the page up or down
-    const t = $(".tabs"), on = $(".tab.on");
-    if (t && on) t.scrollLeft = on.offsetLeft - t.offsetLeft - (t.clientWidth - on.offsetWidth) / 2;
-    fitTabs();
-  }
-  window.addEventListener("resize", fitTabs);
-  document.addEventListener("scroll", e => { if (e.target.classList && e.target.classList.contains("tabs")) fitTabs(); }, true);
-  if (document.fonts) document.fonts.ready.then(showTab); // tab widths change once the title font arrives
-  function showShelf(gid, page, dir) {
-    const am = gid === AM.id, cats = am ? PAIRS : C.cats.filter(c => c.group === gid), pages = Math.ceil(cats.length / PER_SHELF) || 1;
-    page = Math.max(0, Math.min(page, pages - 1));
-    shelf = { gid, page };
-    document.querySelectorAll(".tab").forEach(t => { const on = t.dataset.tab === gid; t.classList.toggle("on", on); t.setAttribute("aria-selected", on); });
-    showTab();
-    const box = $(".cats");
-    box.innerHTML = cats.slice(page * PER_SHELF, (page + 1) * PER_SHELF).map(am ? pairCard : catCard).join("");
-    box.classList.remove("turn-l", "turn-r"); void box.offsetWidth; // restart the page-turn
-    if (dir) box.classList.add(dir > 0 ? "turn-r" : "turn-l");
-    $(".shelf .pager").innerHTML = pager(pages, page, "data-spage");
-    history.replaceState(null, "", homeHash(gid, page));
+  function goOn(s) {
+    const c = C.cats.find(x => x.id === s.cat), list = byCat(c.id), n = countDone(list);
+    return `<a class="h-cont" href="#/c/${c.id}/${s.id}">${c.img ? `<img src="${c.img}" alt="">` : ""}<span><small>${t_("continue")}</small><b>${esc(c.tr)}</b><em lang="ko">${esc(s.ko)}</em><span class="prog"><i>${n}/${list.length}</i>${bar(n, list.length)}</span></span>${I.fwd}</a>`;
   }
 
-  // a sideways swipe on the topic cards turns the page, and past the group's last page moves to the next group
-  function shelfStep(d) {
-    if (!shelf) return;
-    const ids = GROUPS.map(g => g.id), gi = ids.indexOf(shelf.gid);
-    const n = Math.ceil((shelf.gid === AM.id ? PAIRS.length : C.cats.filter(c => c.group === shelf.gid).length) / PER_SHELF) || 1;
-    const page = shelf.page + d;
-    if (page >= 0 && page < n) showShelf(shelf.gid, page, d);
-    else if (gi + d >= 0 && gi + d < ids.length) showShelf(ids[gi + d], d > 0 ? 0 : 1e9, d); // showShelf keeps the page inside the group
+  /* ---------- practice: all groups, the difficult sounds, the topics of a group ---------- */
+  function practice(sounds) {
+    const all = C.sentences, n = countDone(all);
+    const pairRow = p => { const w = wordsOf(p); return `<a href="#/am/${p.id}"><span class="g-am" lang="ko">${glyph(p.title)}</span><span class="g-t"><b>${esc(p.tr)}</b></span><em>${countDone(w)}/${w.length}</em>${I.fwd}</a>`; };
+    const groupRow = g => `<a href="#/g/${g.id}"><span class="g-pic">${g.img ? `<img src="${g.img}" alt="">` : ""}</span><span class="g-t"><b>${esc(g.tr)}</b><small lang="ko">${esc(g.ko)}</small></span><em>${t_("n_lessons", { n: C.cats.filter(c => c.group === g.id).length })}</em>${I.fwd}</a>`;
+    app.innerHTML = `<section class="p-head"><h1>${t_("nav_practice")}</h1><p>${t_("n_practiced", { a: n, b: all.length })}</p>${bar(n, all.length)}</section>
+      ${searchBox()}
+      ${tabs([["#/practice", t_("by_topic"), !sounds, I.book], ["#/practice/sounds", t_("tricky"), sounds, I.wave]])}
+      <div class="g-list${sounds ? " am" : ""}">${sounds ? PAIRS.map(pairRow).join("") : C.groups.map(groupRow).join("")}</div>`;
   }
-  let swipe = null;
-  document.addEventListener("touchstart", e => { swipe = e.touches.length === 1 && e.target.closest(".shelf") ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
-  document.addEventListener("touchend", e => {
-    if (!swipe) return;
-    const dx = e.changedTouches[0].clientX - swipe.x, dy = e.changedTouches[0].clientY - swipe.y; swipe = null;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) shelfStep(dx < 0 ? 1 : -1);
-  }, { passive: true });
+  function group(id) {
+    const g = C.groups.find(x => x.id === id); if (!g) return practice();
+    const cats = C.cats.filter(c => c.group === id), all = C.sentences.filter(s => cats.some(c => c.id === s.cat)), n = countDone(all);
+    app.innerHTML = `<a class="back" href="#/practice" data-back>${I.back}<span>${t_("nav_practice")}</span></a>
+      <section class="p-head g-head"><h1>${esc(g.tr)} <small lang="ko">${esc(g.ko)}</small></h1><p>${t_("n_practiced", { a: n, b: all.length })}</p>${bar(n, all.length)}<a class="ib" href="#/search" aria-label="${t_("search")}">${I.search}</a></section>
+      <div class="cats">${cats.map(c => { const l = byCat(c.id), k = countDone(l); return `<a class="cat" href="#/c/${c.id}"><span class="pic">${c.img ? `<img src="${c.img}" alt="">` : ""}</span><b>${esc(c.tr)}</b><small lang="ko">${esc(c.ko)}</small><span class="prog"><i>${k}/${l.length}</i>${bar(k, l.length)}</span></a>`; }).join("")}</div>`;
+  }
 
-  /* sentence pages: list on one side, the chosen sentence on the other */
-  const PER = 6;
-  let view = null; // {items, base, sel, page, q, p}
+  /* ---------- lists of sentences: search, saved ---------- */
+  const row = (s, href, extra = "") => `<li><a class="row" href="${href}"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span>${extra}</span></a><button class="ib say" data-say="${s.id}" aria-label="${t_("play")}">${I.speaker}</button></li>`;
+  function search(q) {
+    app.innerHTML = `${subTop("#/", t_("search"))}<label class="search">${I.search}<input type="search" enterkeyhint="search" placeholder="${t_("search_ph")}" value="${esc(q)}" data-search></label><ul class="rows"></ul>`;
+    found(q); if (!q) $("[data-search]").focus();
+  }
+  function found(q) {
+    const n = norm(q.trim()), l = n ? C.sentences.filter(matches(n)) : [];
+    $(".rows").innerHTML = l.map(s => row(s, `#/c/${s.cat}/${s.id}`)).join("") || (n ? `<li class="none">${t_("no_result")}</li>` : "");
+  }
+  async function saved(mine) {
+    const head = `<section class="p-head"><h1>${t_("nav_saved")}</h1></section>${tabs([["#/saved", t_("saved_sentences"), !mine], ["#/saved/rec", t_("saved_recordings"), mine]])}`;
+    const none = k => `<li class="none">${t_(k)}</li>`;
+    if (!mine) {
+      const f = store.get("fav").slice().reverse().map(id => C.sentences.find(s => s.id === id)).filter(Boolean);
+      app.innerHTML = `${head}<ul class="rows">${f.map(s => row(s, `#/fav/${s.id}`)).join("") || none("saved_empty")}</ul>`; return;
+    }
+    app.innerHTML = `${head}<ul class="rows"></ul>`;
+    const by = new Map(); for (const r of (await recs.all()).sort((a, b) => b.t - a.t)) by.set(r.sid, [...(by.get(r.sid) || []), r]);
+    const ul = $(".rows"); if (!ul || location.hash !== "#/saved/rec") return;
+    ul.innerHTML = [...by].map(([id, l]) => {
+      const s = C.sentences.find(x => x.id === id), p = !s && PAIRS.find(p => wordsOf(p).some(w => w.id === id)), w = p && wordsOf(p).find(w => w.id === id);
+      return s || w ? row(s || w, s ? `#/c/${s.cat}/${id}` : `#/am/${p.id}/${id}`, `<small>${when(l[0].t)} · ${l.length > 1 ? t_("n_takes", { n: l.length }) : t_("n_take1")}</small>`) : "";
+    }).join("") || none("rec_empty");
+  }
+
+  /* ---------- my learning ---------- */
+  const FLOWER = `<svg viewBox="-12 -12 24 24" aria-hidden="true">${[0, 72, 144, 216, 288].map(a => `<ellipse cx="0" cy="-5.6" rx="4.3" ry="5.9" transform="rotate(${a})"/>`).join("")}<circle cx="0" cy="0" r="2.6"/></svg>`;
+  function learning() {
+    const all = C.sentences, n = countDone(all), l = log.get(), words = PAIRS.flatMap(wordsOf), now = new Date();
+    const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(now); d.setDate(now.getDate() - (now.getDay() + 6) % 7 + i); return d; }); // Monday first
+    const recent = [...new Set(Object.keys(l).sort().reverse().flatMap(k => l[k].slice().reverse()))].map(id => all.find(s => s.id === id)).filter(Boolean).slice(0, 5);
+    const line = (href, name, list) => { const k = countDone(list); return `<a href="${href}"><b>${name}</b>${bar(k, list.length)}<i>${k}/${list.length}</i></a>`; };
+    app.innerHTML = `<section class="p-head"><h1>${t_("nav_learning")}</h1><p>${t_("n_practiced", { a: n, b: all.length })}</p>${bar(n, all.length)}</section>
+      <h2 class="sec">${t_("this_week")}</h2>
+      <div class="week">${week.map(d => { const k = l[day(d)]; return `<span class="${k ? "on" : ""}${day(d) === day() ? " now" : ""}"><small>${d.toLocaleDateString(T.code, { weekday: T.code === "vi" ? "narrow" : "short" })}</small>${FLOWER}<b>${k ? k.length : ""}</b></span>`; }).join("")}</div>
+      ${recent.length ? `<h2 class="sec">${t_("recent")}</h2><ul class="rows">${recent.map(s => row(s, `#/c/${s.cat}/${s.id}`)).join("")}</ul>` : ""}
+      <h2 class="sec">${t_("by_group")}</h2>
+      <div class="l-g">${C.groups.map(g => { const ids = C.cats.filter(c => c.group === g.id).map(c => c.id); return line(`#/g/${g.id}`, esc(g.tr), all.filter(s => ids.includes(s.cat))); }).join("")}${line("#/practice/sounds", t_("tricky"), words)}</div>`;
+  }
+
+  /* ---------- sentence practice ---------- */
+  let view = null; // {items, base, sel, p, back, title, words: difficult-sound words, mini: the card on the home page}
   const opt = { rate: 1, loop: false, cont: false }; // kept while moving between sentences
   // playback rate: at 0.7 and below the slow recording (read at about 0.7) is the base, so slow speeds stay natural
   const RATES = [0.5, 0.7, 0.85, 1, 1.25], SLOW = 0.7;
@@ -172,89 +216,81 @@
   const file = () => opt.rate <= SLOW ? "slow" : "normal";
   const pr = () => opt.rate / (file() === "slow" ? SLOW : 1); // playbackRate on that file
   function setRate(r) { opt.rate = r; if (!demo) try { localStorage.setItem("hanam.rate", r); } catch {} }
-  const rateSel = attr => `<label class="rate"><span>Tốc độ</span><select ${attr} aria-label="Tốc độ">${RATES.map(r => `<option value="${r}"${r === opt.rate ? " selected" : ""}>${r.toLocaleString("vi-VN")}×</option>`).join("")}</select>${I.down}</label>`;
+  const sel = (attr, opts, cur, name) => `<label class="dd"><select ${attr} aria-label="${name}">${opts.map(([v, t]) => `<option value="${v}"${String(v) === String(cur) ? " selected" : ""}>${t}</option>`).join("")}</select>${I.down}</label>`;
+  const rateSel = attr => sel(attr, RATES.map(r => [r, `${r.toLocaleString(T.code)}×`]), opt.rate, t_("speed"));
+  const player = () => `<div class="player"><button class="play" data-act="play" aria-label="${t_("play")}">${I.ring}<span class="ic">${I.play}</span></button>
+      <div class="wave" role="slider" tabindex="0" aria-label="${t_("position")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><canvas></canvas></div>
+      <input class="seek" type="range" min="0" max="1000" value="0" aria-label="${t_("position")}" hidden><span class="time">0:00</span></div>`;
   function study(o) {
-    view = { unit: "câu", ...o, page: 0, q: "", p: 0 };
-    const head = `<a class="back" href="${o.back || "#/"}">${I.back}Chủ đề</a>
-      <div class="study-h">${o.img ? `<img src="${o.img}" alt="">` : ""}${o.glyph ? `<span class="sh-glyph">${glyph(o.glyph)}</span>` : ""}<h1>${o.title}<small>${o.ko}</small></h1>${o.progress ? `<div class="sh-prog">${progress()}</div>` : ""}</div>${o.top || ""}`;
-    if (!o.items.length) { app.innerHTML = head + `<p class="empty">${o.empty}</p>`; view = null; return; }
-    const find = `Tìm ${view.unit}`;
-    app.innerHTML = head + `<div class="study"><section class="detail"></section>
-      <aside class="pick"><label class="find">${I.search}<input type="search" placeholder="${find}" data-find aria-label="${find}"></label><ul class="rows"></ul><nav class="pager"></nav></aside></div>`;
-    const done = store.get("done");
-    const first = o.items.find(s => s.id === o.sel) || o.items.find(s => !done.includes(s.id)) || o.items[0];
-    select(first.id, false);
+    const first = o.items.find(s => s.id === o.sel) || o.items.find(s => !store.get("done").includes(s.id)) || o.items[0];
+    view = { ...o, p: 0 };
+    app.innerHTML = `<div class="s-top st"><a class="ib" href="${o.back}" data-back="1" aria-label="${t_("back")}">${I.back}</a><h1>${o.title}</h1>
+        <button class="ib" data-list aria-label="${t_(o.words ? "list_w" : "list")}">${I.list}</button>${o.words ? "" : `<button class="ib mark" data-act="fav" aria-label="${t_("save")}">${I.mark}</button>`}</div>${o.top || ""}
+      <section class="detail"></section>
+      <div class="dock"></div>`;
+    select(first.id);
   }
-  function progress() {
-    const done = store.get("done").filter(id => view.items.some(s => s.id === id)).length;
-    return bloom(done, view.items.length, `Đã luyện ${done}/${view.items.length} ${view.unit}`);
-  }
-  function select(id, fromList, keepRun) {
+  function select(id, keepRun) {
     if (!keepRun) contStop();
     stopAll(); stopRec(); stopMine();
     view.sel = id; view.p = 0; takes = []; picked = null;
-    if (!view.q) view.page = Math.floor(view.items.findIndex(s => s.id === id) / PER);
-    renderDetail(); renderList(); loadTakes(id);
-    history.replaceState(null, "", `${view.base}/${id}`);
-    if (fromList && matchMedia("(max-width:859px)").matches) $(".detail").scrollIntoView({ behavior: "smooth", block: "start" });
+    renderDetail(); loadTakes(id);
+    history.replaceState(history.state, "", `${view.base}/${id}`); trail[trail.length - 1] = location.hash;
+    if (!view.words) ls.set("last", id);
+    window.scrollTo(0, 0);
   }
+  // long sentences are set smaller, and no word may be wider than the screen
+  function koSize(ko) { const n = ko.replace(/\s/g, "").length, w = Math.max(...ko.split(" ").map(x => x.length)); return Math.min(n <= 6 ? 52 : n <= 9 ? 44 : n <= 13 ? 39 : 36, Math.floor(330 / w)); }
   function renderDetail() {
-    const s = view.items.find(x => x.id === view.sel), i = view.items.indexOf(s), n = view.items.length;
-    const fav = store.get("fav").includes(s.id), done = store.get("done").includes(s.id), U = view.unit === "từ" ? "Từ" : "Câu";
-    $(".detail").innerHTML = `<article class="s" data-id="${s.id}">
-      <div class="d-top"><span class="d-n">${U} ${i + 1} / ${n}</span>${view.noStar ? "" : `<button class="star${fav ? " on" : ""}" data-act="fav" aria-label="Yêu thích">${I.star}</button>`}</div>
-      <div class="ko">${esc(s.ko)}</div><div class="sound">${esc(s.sound)}</div><div class="rd">${esc(s.read)}<button class="rd-help" data-act="rules">${I.help}Cách đọc</button></div><div class="vi">${esc(s.vi)}</div>
-      ${s.tip ? `<p class="tip"><b>Chú ý</b>${esc(s.tip)}</p>` : ""}
-      <div class="player"><button class="play" data-act="play" aria-label="Phát">${I.ring}<span class="ic">${I.play}</span></button>
-        <div class="track"><div class="wave" role="slider" tabindex="0" aria-label="Vị trí" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><canvas></canvas></div>
-          <input class="seek" type="range" min="0" max="1000" value="0" aria-label="Vị trí" hidden></div>
-        <span class="time"><span class="cur">0:00.0</span> / <span class="dur">0:00.0</span></span>
-        <span class="me-l" hidden>Bạn</span><div class="wave me" hidden aria-hidden="true"><canvas></canvas></div><span class="time me-t" hidden></span></div>
-      <div class="opts">${rateSel("data-rate")}
-        <span class="sep"></span><div class="modes"><button class="loop${opt.loop ? " on" : ""}" data-act="loop">${I.loop}Lặp lại</button>
-        <button class="loop cont${opt.cont ? " on" : ""}" data-act="cont">${I.cont}Liên tục</button></div></div>
-      <div class="rec"></div>
-      <div class="d-nav"><button class="nav" data-act="prev"${i ? "" : " disabled"}>${I.back}${U} trước</button>
-        <button class="done${done ? " on" : ""}" data-act="done"><i>끝</i>Đã luyện</button>
-        <button class="nav next" data-act="next"${i < n - 1 ? "" : " disabled"}>${U} sau${I.fwd}</button></div>
-    </article>`;
-    renderRec(); loadWave();
-    ro.disconnect(); ro.observe($(".detail .wave"));
+    const s = view.items.find(x => x.id === view.sel), i = view.items.indexOf(s), fav = store.get("fav").includes(s.id);
+    const mk = $(".s-top .mark"); if (mk) { mk.classList.toggle("on", fav); mk.setAttribute("aria-pressed", fav); }
+    const help = `<button class="rd-help" data-rules aria-label="${t_("rules_t")}">${I.help}</button>`, rd = show.read && s.read;
+    const d = $(".detail"); d.classList.remove("has");
+    d.innerHTML = `<p class="nth"><span>${t_(view.words ? "word_n" : "sentence_n", { a: i + 1, b: view.items.length })}</span></p>
+      <div class="say-it">${/(니다|니까)[.?!]?$/.test(s.ko) && !view.words ? `<span class="badge">${t_("formal")}</span>` : ""}
+      <div class="ko" lang="ko" style="--fs:${koSize(s.ko)}px">${esc(s.ko)}</div>${show.tr ? `<div class="tr">${esc(s.tr)}</div>` : ""}<div class="sound" lang="ko">${esc(s.sound)}</div>
+      ${rd ? `<div class="rd">${esc(s.read)}${help}</div>` : ""}${show.rom ? `<div class="rd rom"><i>${esc(s.rom)}</i>${rd ? "" : help}</div>` : ""}</div>
+      <div class="sounds"><div class="snd"><div class="snd-h" hidden><b>${t_("original")}</b><span class="r2"></span></div>${player()}</div>
+        <div class="snd mine" hidden><div class="snd-h"><b>${t_("my_voice")}</b><span class="tk"></span></div>
+          <div class="player"><button class="play me-p" data-act="mine" aria-label="${t_("my_voice")}"><span class="ic">${I.play}</span></button><div class="wave me" aria-hidden="true"><canvas></canvas></div><span class="time me-t"></span></div></div></div>
+      <div class="opts"><span class="r1">${rateSel("data-rate")}</span><button data-act="loop" class="o-loop${opt.loop ? " on" : ""}" aria-pressed="${opt.loop}">${I.loop}${t_("repeat")}</button>
+        <button data-act="cont" class="o-cont${opt.cont ? " on" : ""}" aria-pressed="${opt.cont}">${I.cont}${t_("autoplay")}</button><button data-act="send" class="o-send" hidden>${I.share}${t_("share")}</button></div>
+      ${s.tip ? `<details class="tip" open><summary>${I.bulb}<b>${t_("tip")}</b>${I.down}</summary><p>${esc(s.tip)}</p>${askLink("ask_tip")}</details>` : ""}
+      <div class="foot" aria-hidden="true"></div>`;
+    renderRec(); loadWave(); watch();
   }
-  function renderList() {
-    const q = norm(view.q.trim()), done = store.get("done");
-    const list = q ? view.items.filter(matches(q)) : view.items;
-    const pages = Math.ceil(list.length / PER) || 1;
-    view.page = Math.min(view.page, pages - 1);
-    $(".rows").innerHTML = list.slice(view.page * PER, (view.page + 1) * PER).map(s => {
-      const on = s.id === view.sel;
-      return `<li><button class="row${on ? " on" : ""}" data-pick="${s.id}"${on ? ' aria-current="true"' : ""}>
-        <span class="r-t"><span class="ko">${esc(s.ko)}</span><span class="vi">${esc(s.vi)}</span></span>
-        ${on ? `<span class="sp">${I.speaker}</span>` : ""}<i class="mk${done.includes(s.id) ? " on" : ""}">끝</i></button></li>`;
-    }).join("") || `<li class="none">Không tìm thấy ${view.unit} nào.</li>`;
-    $(".pick .pager").innerHTML = pager(pages, view.page, "data-page");
+  const watch = () => { ro.disconnect(); document.querySelectorAll(".detail .wave").forEach(w => ro.observe(w)); };
+  function renderRec() { // everything that changes once there is a recording: the rows, the options, the buttons
+    if (!view || view.mini) return;
+    const has = !!take(), on = rec && rec.id === view.sel, i = view.items.findIndex(s => s.id === view.sel), done = store.get("done").includes(view.sel);
+    const d = $(".detail"), tip = $(".tip"); if (tip && d.classList.contains("has") !== has) tip.open = !has; // folded once there is something to compare
+    d.classList.toggle("has", has);
+    $(".mine").hidden = $(".o-send").hidden = $(".snd-h").hidden = !has;
+    const r = $("[data-rate]").parentElement, to = $(has ? ".r2" : ".r1"); if (r.parentElement !== to) to.append(r); // one speed menu, beside the original's name or in the options
+    $(".r1").hidden = has;
+    if (has) $(".tk").innerHTML = sel("data-take", takes.map((x, k) => [x.k, t_("take_n", { n: takes.length - k })]), picked, t_("my_voice"));
+    $(".dock").innerHTML = `<div class="acts">${on ? `<button class="btn rec-on" data-act="rec">${I.stop}${t_("stop")}<span class="rec-t">0:00</span></button>`
+        : has ? `<button class="btn line" data-act="rec">${I.mic}${t_("record_again")}</button><button class="btn" data-act="compare">${I.cmp}${t_("compare")}</button>`
+        : `<button class="btn" data-act="rec">${I.mic}${t_("record")}</button>`}</div>${has && !on ? askLink("ask_rec") : ""}
+      <div class="d-nav"><button data-act="prev"${i ? "" : " disabled"}>${I.back}${t_("prev")}</button><button class="done${done ? " on" : ""}" data-act="done" role="checkbox" aria-checked="${done}"><i>${I.check}</i>${t_("practiced")}</button><button data-act="next"${i < view.items.length - 1 ? "" : " disabled"}>${t_("next")}${I.fwd}</button></div>`;
   }
-  function catView(id, sel) {
-    const c = C.cats.find(x => x.id === id); if (!c) return home();
-    study({ img: c.img, title: esc(c.vi), ko: esc(c.ko), items: byCat(id), base: `#/c/${id}`, back: homeHash(c.group, 0), sel, progress: true, empty: "Chưa có câu nào." });
+  function openList() {
+    const done = new Set(store.get("done"));
+    sheet(t_(view.words ? "list_w" : "list"), `<ul class="rows">${view.items.map(s => `<li><button class="row${s.id === view.sel ? " on" : ""}" data-pick="${s.id}"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></span>${done.has(s.id) ? `<span class="ck">${I.check}</span>` : ""}</button></li>`).join("")}</ul>`);
+    const on = $(".sheet .row.on"); if (on) on.scrollIntoView({ block: "center" });
   }
 
-  /* difficult sounds: hear one word of a set and pick it, or practise every word */
+  /* ---------- difficult sounds: hear one word of a set and pick it, or practise every word ---------- */
   function amView(id, wid) {
-    const p = PAIRS.find(x => x.id === id); if (!p) return home(AM.id);
-    const practise = !!wid, first = wordsOf(p)[0].id;
-    const top = `<p class="tip am-tip"><b>Mẹo</b>${esc(p.tip)}</p>
-      <div class="am-mode speed" role="tablist"><a href="#/am/${p.id}" role="tab"${practise ? "" : ' class="on" aria-selected="true"'}>Nghe và chọn</a><i></i><a href="#/am/${p.id}/${first}" role="tab"${practise ? ' class="on" aria-selected="true"' : ""}>Luyện từng từ</a></div>`;
-    const o = { glyph: p.title, title: esc(p.vi), ko: esc(p.ko), base: `#/am/${p.id}`, back: homeHash(AM.id, Math.floor(PAIRS.indexOf(p) / PER_SHELF)), top, unit: "từ", noStar: true };
-    if (practise) { study({ ...o, items: wordsOf(p), sel: pid(wid), progress: true }); return; }
-    view = null;
-    app.innerHTML = `<a class="back" href="${o.back}">${I.back}Chủ đề</a>
-      <div class="study-h"><span class="sh-glyph">${glyph(p.title)}</span><h1>${o.title}<small>${o.ko}</small></h1></div>${top}
-      <section class="quiz detail"><p class="q-ask">Bạn nghe thấy từ nào?</p>
-        <div class="q-top"><button class="play" data-q="play" aria-label="Nghe">${I.ring}<span class="ic">${I.play}</span></button>
-          ${rateSel("data-qrate")}</div>
+    const p = PAIRS.find(x => x.id === id); if (!p) return practice(true);
+    const top = tabs([[`#/am/${p.id}`, t_("listen_choose"), !wid], [`#/am/${p.id}/${wordsOf(p)[0].id}`, t_("listen_repeat"), !!wid]]);
+    if (wid) { study({ title: esc(p.tr), words: true, items: wordsOf(p), base: `#/am/${p.id}`, back: "#/practice/sounds", sel: pid(wid), top }); return; }
+    app.innerHTML = `${subTop("#/practice/sounds", esc(p.tr))}${top}
+      <section class="quiz"><p class="q-gl" lang="ko">${glyph(p.title)}</p><p class="q-tip">${esc(p.tip)}</p>
+        <h2>${t_("q_ask")}</h2>
+        <div class="q-top"><button class="play" data-q="play" aria-label="${t_("play")}"><span class="ic">${I.play}</span></button>${rateSel("data-qrate")}</div>
         <div class="q-ch"></div><p class="q-res" aria-live="polite"></p>
-        <div class="q-nav"><span class="q-score"></span><button class="q-next" data-q="next">Từ khác${I.fwd}</button></div></section>`;
+        <div class="q-nav"><span class="q-score"></span><button class="btn q-next" data-q="next">${t_("q_next")}${I.fwd}</button></div></section>`;
     quiz = { p, order: shuffle(p.sets.map((_, i) => i)), k: -1, right: 0, n: 0, set: null, word: null, got: null };
     quizNext(false);
   }
@@ -269,70 +305,109 @@
     quiz.k++; if (quiz.k && quiz.k % quiz.order.length === 0) shuffle(quiz.order);
     quiz.set = quiz.p.sets[quiz.order[quiz.k % quiz.order.length]];
     quiz.word = quiz.set[Math.floor(Math.random() * quiz.set.length)]; quiz.got = null;
-    $(".q-ch").innerHTML = quiz.set.map((w, i) => `<button data-qpick="${i}"><span class="ko">${esc(w.ko)}</span><span class="rd">${esc(w.read)}</span><span class="vi">${esc(w.vi)}</span></button>`).join("");
+    $(".q-ch").innerHTML = quiz.set.map((w, i) => `<button data-qpick="${i}"><span class="ko" lang="ko">${esc(w.ko)}</span><span class="rd">${esc(show.read && w.read ? w.read : w.rom)}</span><span class="tr">${esc(w.tr)}</span></button>`).join("");
     $(".q-res").textContent = ""; $(".q-next").hidden = true; quizScore();
     if (say) quizSay();
   }
-  function quizScore() { $(".q-score").textContent = quiz.n ? `Đúng ${quiz.right}/${quiz.n}` : ""; }
+  function quizScore() { $(".q-score").textContent = quiz.n ? t_("q_score", { a: quiz.right, b: quiz.n }) : ""; }
   function quizPick(i) {
     if (quiz.got !== null) return;
     const w = quiz.set[i], ok = w === quiz.word; quiz.got = i; quiz.n++; if (ok) quiz.right++;
     document.querySelectorAll(".q-ch button").forEach((b, k) => { b.disabled = true; if (quiz.set[k] === quiz.word) b.classList.add("right"); else if (k === i) b.classList.add("wrong"); });
-    $(".q-res").innerHTML = ok ? "Đúng rồi." : `Chưa đúng. Đó là <b>${esc(quiz.word.ko)}</b>.`;
+    $(".q-res").innerHTML = ok ? t_("q_right") : t_("q_wrong", { w: `<b lang="ko">${esc(quiz.word.ko)}</b>` });
     $(".q-res").className = "q-res " + (ok ? "ok" : "no"); $(".q-next").hidden = false; quizScore();
   }
+  const sayAudio = new Audio(); // the small play buttons in lists
 
-  /* information: free feedback, settings, credits */
-  const mb = n => n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " MB";
-  function info() {
-    let set = {}; try { set = NATIVE && NATIVE.settings ? JSON.parse(NATIVE.settings()) : {}; } catch { set = {}; }
-    const sw = (k, on) => `<input type="checkbox" class="sw" data-set="${k}"${on ? " checked" : ""}>`;
-    const apps = FEEDBACK.map(x => x.app).join(" hoặc ");
-    app.innerHTML = `<a class="back" href="#/">${I.back}Chủ đề</a>
-      <div class="info">
-        <div class="study-h"><h1>Thông tin<small>정보</small></h1></div>
-        ${FEEDBACK.length ? `<section class="i-sec fb" id="gop-y"><h2>Góp ý phát âm miễn phí<small>무료 발음 피드백</small></h2>
-          <p>Gửi bản ghi âm của bạn cho người Hàn làm trang này. Bạn sẽ được nghe góp ý về phát âm, hoàn toàn miễn phí.</p>
-          <ol><li>Nhấn nút dưới đây để mở cuộc trò chuyện qua ${esc(apps)}.</li><li>Ghi âm một câu, nhấn <b>Gửi</b> rồi chọn ${esc(apps)}.</li></ol>
-          <div class="i-btns">${FEEDBACK.map(x => `<a class="i-btn" href="${esc(x.url)}" target="_blank" rel="noopener">${I.chat}Mở ${esc(x.app)}</a>`).join("")}</div></section>` : ""}
-        <section class="i-sec"><h2>Cài đặt<small>설정</small></h2>
-          ${NATIVE ? `<div class="i-row"><label for="sw-remind">Nhắc luyện mỗi ngày</label><input type="time" data-set="time" value="${esc(set.time || "20:00")}"${set.remind ? "" : " disabled"} aria-label="Giờ nhắc">${sw("remind", set.remind).replace("<input", '<input id="sw-remind"')}</div>
-          ${set.update ? `<div class="i-row i-wrap"><label for="sel-update">Tải nội dung mới</label><div class="rate"><select id="sel-update" data-set="update">${UPDATES.map(([v, t]) => `<option value="${v}"${v === set.update ? " selected" : ""}>${t}</option>`).join("")}</select>${I.down}</div></div>`
-            : `<div class="i-row"><label for="sw-cell">Tải nội dung mới bằng dữ liệu di động<small>Mặc định chỉ tải khi có Wi-Fi.</small></label>${sw("cell", set.cell).replace("<input", '<input id="sw-cell"')}</div>`}` : ""}
-          <div class="i-row"><span>Bản ghi âm đã lưu<small class="rec-use">…</small></span><button class="i-del" data-act="rec-clear">Xóa hết</button></div></section>
-        <section class="i-sec cred"><h2>Nguồn<small>출처</small></h2>
-          <ul><li>Giọng đọc AI: CLOVA Dubbing</li>
-            <li>Tranh minh họa: tạo bằng AI</li>
-            <li>Phông chữ: Be Vietnam Pro, Lora, Noto Sans KR, Noto Serif KR (SIL Open Font License)</li></ul>
-          ${NATIVE && set.version ? `<p class="ver">Hàn Âm ${esc(set.version)}</p>` : ""}</section>
-      </div>`;
-    showUse();
+  /* ---------- ask a Korean: the maker of the app, reached from settings, a tip, or a recording ---------- */
+  const askLink = k => `<a class="ask-l" href="#/ask">${I.chat}<span>${t_(k)}</span>${I.out}</a>`;
+  function ask() {
+    const about = [["wave", "ask_a1"], ["say", "ask_a2"], ["fan", "ask_a3"], ["home", "ask_a4"], ["cap", "ask_a5"], ["work", "ask_a6"]];
+    const tile = { kakao: svg(`<path d="M12 4c5 0 9 3.2 9 7.300s-4 7.3-9 7.300c-.7 0-1.3 0-2-.2L6 21l.8-3.600C4.5 16.1 3 13.9 3 11.3 3 7.2 7 4 12 4z"/>`), zalo: "Zalo" };
+    app.innerHTML = `${subTop("#/settings", t_("ask"))}
+      <section class="ask-me"><img src="${$("link[data-maker]").getAttribute("href")}" alt=""><div><h2>${t_("ask_hi")}</h2><p>${t_("ask_me")}</p></div></section>
+      <p class="ask-n">${I.trans}${t_("ask_lang")}</p>
+      <h2>${t_("ask_about")}</h2><ul class="ask-t">${about.map(([ic, k]) => `<li>${I[ic]}${t_(k)}</li>`).join("")}</ul>
+      <h2>${t_("ask_start")}</h2><p class="ask-p">${t_("ask_choose")}</p>
+      <div class="box ask-b">${FEEDBACK.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener"><span class="app ${x.k}">${tile[x.k]}</span><b>${esc(x.app)}</b>${I.out}</a>`).join("")}</div>
+      <p class="ask-n">${I.share}${t_("ask_send")}</p>
+      <p class="ask-n">${I.clock}${t_("ask_wait")}</p><div class="foot" aria-hidden="true"></div>`;
   }
-  async function showUse() { const u = await recs.usage(), el = $(".rec-use"); if (el) el.textContent = `${mb(u)} / ${mb(REC_BYTES)} · Khi đầy, bản ghi cũ nhất sẽ tự xóa.`; }
 
+  /* ---------- settings ---------- */
+  const mb = n => n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toLocaleString(T.code, { maximumFractionDigits: 1 }) + " MB";
+  const appSet = () => { try { return NATIVE && NATIVE.settings ? JSON.parse(NATIVE.settings()) : {}; } catch { return {}; } };
+  const useText = async () => { const u = await recs.usage(), el = $(".rec-use"); if (el) el.textContent = `${mb(u)} / ${mb(REC_BYTES)}`; };
+  function settings(page) {
+    const set = appSet();
+    const link = (href, ic, text, val = "") => `<a href="${href}">${ic}<b>${text}</b><em${val ? ' class="rec-use"' : ""}>${val}</em>${I.fwd}</a>`;
+    const tog = (k, on, ic, text) => `<label>${ic}<b>${text}</b><input type="checkbox" role="switch" class="sw" data-set="${k}"${on ? " checked" : ""}></label>`;
+    const sub = (title, html) => { app.innerHTML = `${subTop("#/settings", title)}<div class="s-page">${html}</div>`; };
+    if (page === "recordings") { sub(t_("s_recordings"), `<p class="big rec-use">…</p><p>${t_("s_rec_note")}</p><a class="btn line" href="#/saved/rec">${t_("saved_recordings")}</a><button class="txt" data-clear>${t_("s_rec_clear")}</button>`); useText(); return; }
+    if (page === "about") { sub(t_("s_about_app"), `<p>${t_("about_1")}</p>`); return; }
+    if (page === "privacy") { sub(t_("s_privacy"), `<p>${t_("priv_1")}</p><p>${t_("priv_2")}</p>`); return; }
+    if (page === "credits") { sub(t_("s_credits"), ["cred_voice", "cred_art", "cred_font"].map(k => `<p>${t_(k)}</p>`).join("")); return; }
+    app.innerHTML = `${subTop("#/", t_("settings"))}<div class="set">
+      <h2>${t_("s_lang_display")}</h2><div class="box"><button data-langs>${I.globe}<b>${t_("s_app_lang")}</b><em>${T.name}</em>${I.fwd}</button>
+        ${tog("tr", show.tr, I.trans, t_("s_show_tr"))}${T.read ? tog("read", show.read, I.speaker, t_("s_show_read")) : ""}${tog("rom", show.rom, I.aa, t_("s_show_rom"))}</div>
+      <h2>${t_("s_practice")}</h2><div class="box"><div class="it">${I.speaker}<b>${t_("s_audio")}</b>${rateSel("data-srate")}</div>
+        ${NATIVE ? `${tog("remind", set.remind, I.bell, t_("s_remind"))}<label class="sub"${set.remind ? "" : " hidden"}><b>${t_("s_remind_time")}</b><input type="time" data-set="time" value="${esc(set.time || "20:00")}"></label>` : ""}</div>
+      <h2>${t_("s_storage")}</h2><div class="box">${link("#/settings/recordings", I.mic, t_("s_recordings"), "…")}
+        ${NATIVE && set.update ? `<div class="it dl">${I.dl}<b>${t_("s_downloads")}</b>${sel('data-set="update"', UPDATES.map(v => [v, t_("up_" + v)]), set.update, t_("s_downloads"))}</div>` : ""}</div>
+      <h2>${t_("s_about")}</h2><div class="box">${link("#/settings/about", I.info, t_("s_about_app"))}${link("#/ask", I.chat, t_("ask"))}${link("#/settings/privacy", I.shield, t_("s_privacy"))}${link("#/settings/credits", I.doc, t_("s_credits"))}</div>
+      ${NATIVE && set.version ? `<p class="ver">${BRAND} ${esc(set.version)}</p>` : ""}</div><div class="foot" aria-hidden="true"></div>`;
+    useText();
+  }
+
+  /* ---------- header, bottom menu, sheets ---------- */
+  $(".top").innerHTML = `<a class="logo" href="#/"><img src="${$("link[data-logo]").getAttribute("href")}" alt=""><b>${BRAND}</b></a><button class="lang" data-langs aria-label="${t_("language")}">${I.globe}<span>${T.name}</span>${I.down}</button><i></i><a class="ib" href="#/settings" aria-label="${t_("settings")}">${I.gear}</a>`;
+  $(".nav").innerHTML = [["", I.home, "home"], ["practice", I.book, "practice"], ["saved", I.mark, "saved"], ["learning", I.chart, "learning"]].map(([h, ic, k]) => `<a href="#/${h}" data-nav="${k}">${ic}<span>${t_("nav_" + k)}</span></a>`).join("");
+  let box = null, after = null; // the open sheet; the phone's back button closes it first
+  function sheet(title, html) {
+    box = document.createElement("dialog"); box.className = "sheet"; box.setAttribute("aria-label", title);
+    box.innerHTML = `<div class="sh-h"><h2>${title}</h2><button class="ib" data-close aria-label="${t_("close")}">${I.close}</button></div><div class="sh-b" tabindex="-1">${html}</div>`;
+    box.addEventListener("click", e => { if (e.target === box || e.target.closest("[data-close]")) closeSheet(); });
+    box.addEventListener("cancel", e => { e.preventDefault(); closeSheet(); });
+    document.body.append(box); box.showModal(); $(".sh-b", box).focus();
+    history.pushState({ sheet: 1 }, "");
+  }
+  function closeSheet(then) { if (!box) return; after = then || null; history.back(); }
+  function dropSheet() { if (!box) return; box.close(); box.remove(); box = null; const f = after; after = null; if (f) f(); }
+  window.addEventListener("popstate", dropSheet);
+  const openLangs = () => sheet(t_("language"), `<ul class="rows">${LANGS.map(l => `<li><button class="row${l.code === T.code ? " on" : ""}" data-lang="${l.code}" lang="${l.code}"><span class="r-t">${l.name}</span>${l.code === T.code ? `<span class="ck">${I.check}</span>` : ""}</button></li>`).join("")}</ul>`);
+  const openRules = () => sheet(t_("rules_t"), T.rules.map(sec => `<section class="rules"><h3>${esc(sec.h)}</h3><ul>${sec.items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join(""));
+
+  /* ---------- routes ---------- */
+  const trail = []; // pages visited, so a back arrow goes back instead of adding a page
   function route() {
-    contStop(); stopAll(); stopRec(); stopMine(); closeAll(); quiz = null; qAudio.pause();
-    let [, a, b, c] = (location.hash.slice(1) || "/").split("/");
-    document.body.classList.toggle("sub", !!a && a !== "g");
-    document.querySelectorAll("[data-nav]").forEach(el => el.classList.toggle("on", el.dataset.nav === a));
-    view = null; shelf = null;
-    if (a === "c") catView(b, +c);
-    else if (a === "fav") study({ title: "Câu yêu thích", ko: "즐겨찾기", items: C.sentences.filter(s => store.get("fav").includes(s.id)), base: "#/fav", sel: +b, empty: "Nhấn ★ để lưu câu bạn muốn luyện lại." });
-    else if (a === "search") {
-      let q = ""; try { q = decodeURIComponent(b || ""); } catch { q = b || ""; }
-      const n = norm(q.trim());
-      study({ title: `Kết quả: “${esc(q)}”`, ko: "검색 결과", items: n ? C.sentences.filter(matches(n)) : [], base: `#/search/${encodeURIComponent(q)}`, sel: +c, empty: "Không tìm thấy câu nào." });
-    }
-    else if (a === "info") info();
+    contStop(); stopAll(); stopRec(); stopMine(); quiz = null; qAudio.pause(); sayAudio.pause(); dropSheet();
+    const h = location.hash.length > 1 ? location.hash : "#/";
+    if (trail[trail.length - 2] === h) trail.pop(); else if (trail[trail.length - 1] !== h) trail.push(h);
+    const [, a, b, c] = h.slice(1).split("/"), favs = a === "fav" ? store.get("fav").slice().reverse().map(id => C.sentences.find(s => s.id === id)).filter(Boolean) : [];
+    view = null; let nav = "home", bare = true;
+    if (a === "c" && C.cats.some(x => x.id === b)) { const k = C.cats.find(x => x.id === b); study({ title: esc(k.tr), items: byCat(b), base: `#/c/${b}`, back: `#/g/${k.group}`, sel: +c }); }
+    else if (favs.length) study({ title: t_("nav_saved"), items: favs, base: "#/fav", back: "#/saved", sel: +b });
     else if (a === "am" && b) amView(b, c);
-    else if (a === "g") home(b, Math.max(0, (+c || 1) - 1));
-    else home();
+    else if (a === "search") { let q = b || ""; try { q = decodeURIComponent(q); } catch {} search(q); }
+    else if (a === "ask") ask();
+    else if (a === "settings" || a === "info") settings(b);
+    else {
+      bare = false;
+      if (a === "practice") { nav = a; practice(b === "sounds"); }
+      else if (a === "g") { nav = "practice"; group(b); }
+      else if (a === "saved" || a === "fav") { nav = "saved"; saved(b === "rec"); }
+      else if (a === "learning") { nav = a; learning(); }
+      else home();
+    }
+    document.body.className = `v-${a || "home"}${bare ? " bare" : ""}${view && !view.mini ? " v-study" : ""}`;
+    document.querySelectorAll("[data-nav]").forEach(el => { const on = el.dataset.nav === nav; el.classList.toggle("on", on); on ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current"); });
     window.scrollTo(0, 0);
+    if (view) paint();
   }
 
   /* ---------- sound shapes: loudness every 10 ms, and where the voice starts and ends ---------- */
   const DT = 0.01;
-  const decodeBuf = b => new Promise((res, rej) => new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 2, 44100).decodeAudioData(b, res, rej));
+  const decodeBuf = b => new Promise((res, rej) => new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 2, 44100).decodeAudioData(b, res, rej)?.catch(() => {})); // the callbacks already report a failure
   function shapeOf(buf) {
     const d = buf.getChannelData(0), F = Math.max(1, Math.round(buf.sampleRate * DT)), n = Math.max(1, Math.floor(d.length / F)), env = new Float32Array(n);
     for (let i = 0; i < n; i++) { let m = 0; for (let j = i * F, e = Math.min(d.length, j + F); j < e; j++) { const v = Math.abs(d[j]); if (v > m) m = v; } env[i] = m; }
@@ -378,7 +453,7 @@
         a.src = url;
       });
   }
-  const ACC = "#A95043", DIM = "#D9CDB9", ME = "#5E544A", ME_DIM = "#CBC1B1";
+  const ACC = "#B33F2C", DIM = "#B9A68F", ME = "#68794E", ME_DIM = "#B9C2A6";
   // one time line for both rows: my voice starts where the sample voice starts
   function line() {
     const d = realDur(), t = take();
@@ -404,22 +479,20 @@
     }
   }
   function paint() {
-    if (!view) return;
-    const d = realDur();
-    $(".detail .cur").textContent = fmt(view.p * d); $(".detail .dur").textContent = fmt(d);
+    if (!view || !$(".detail .wave")) return;
+    const d = realDur(), playing = loaded === curUrl() && !audio.paused, mid = view.p > 0 && view.p < 1;
+    $(".detail .time").textContent = playing || mid ? fmt(view.p * d) : fmtD(d);
     const sk = $(".detail .seek"); sk.value = view.p * 1000; sk.style.setProperty("--v", view.p * 100 + "%");
-    const { T, off } = line(), t = take();
-    const box = $(".detail .wave");
-    if (!box.hidden) { box.setAttribute("aria-valuenow", Math.round(view.p * 100)); bars(box, T, 0, wave && wave.env, view.p * d, ACC, DIM, pr()); }
-    const meBox = $(".detail .wave.me"), has = !!(t && t.shape);
-    meBox.hidden = $(".detail .me-l").hidden = $(".detail .me-t").hidden = !has;
-    $(".detail .player").classList.toggle("two", has);
-    if (has) {
-      // my row: only the voiced part, placed on the same time line
-      const env = t.shape.env.subarray(Math.round(t.shape.a / DT), Math.round(t.shape.b / DT));
-      bars(meBox, T, off, env, mineAt >= 0 ? off + mineAt : -1, ME, ME_DIM);
-      $(".detail .me-t").textContent = fmt(t.shape.b - t.shape.a);
-    }
+    const { T: len, off } = line(), t = take(), box = $(".detail .wave");
+    if (!box.hidden) { box.setAttribute("aria-valuenow", Math.round(view.p * 100)); bars(box, len, 0, wave && wave.env, mid ? view.p * d : -1, ACC, DIM, pr()); }
+    const me = $(".detail .wave.me"), on = mineAt >= 0;
+    if (!me) return;
+    $(".me-p .ic").innerHTML = on ? I.pause : I.play;
+    if (!t || !t.shape) { $(".me-t").textContent = ""; return; }
+    // my row: only the voiced part, placed on the same time line
+    const env = t.shape.env.subarray(Math.round(t.shape.a / DT), Math.round(t.shape.b / DT));
+    bars(me, len, off, env, on ? off + mineAt : 1e9, ME, ME_DIM);
+    $(".me-t").textContent = on ? fmt(mineAt) : fmtD(t.shape.b - t.shape.a);
   }
   const ro = new ResizeObserver(() => paint());
   let raf = 0;
@@ -431,7 +504,7 @@
     if (!audio.paused) raf = requestAnimationFrame(tick);
   }
   ["play", "pause", "seeked", "loadedmetadata"].forEach(ev => audio.addEventListener(ev, tick));
-  audio.addEventListener("ended", () => { if (!audio.loop) setPlay(false); tick(); if (cont && !cont.gap) contGap(); });
+  audio.addEventListener("ended", () => { if (!audio.loop) { setPlay(false); if (view) view.p = 0; } cancelAnimationFrame(raf); paint(); if (cont && !cont.gap) contGap(); });
 
   /* ---------- continuous listening: each sentence twice, a pause to say it back, then the next ---------- */
   const CONT_TIMES = 2;
@@ -450,7 +523,7 @@
       if (cont.n < CONT_TIMES) { cont.n++; contPlay(); return; }
       const i = view.items.findIndex(s => s.id === view.sel);
       if (i >= view.items.length - 1) { contStop(); return; }
-      cont.n = 1; select(view.items[i + 1].id, false, true); contPlay();
+      cont.n = 1; select(view.items[i + 1].id, true); contPlay();
     }, ms);
   }
   function contStop() {
@@ -481,6 +554,7 @@
     const all = async () => { try { return await req((await os("readonly")).getAll()); } catch { return memo.slice(); } };
     const del = async k => { try { await req((await os("readwrite")).delete(k)); } catch { const i = memo.findIndex(r => r.k === k); if (i >= 0) memo.splice(i, 1); } };
     return {
+      all,
       async of(sid) { return (await all()).filter(r => r.sid === sid).sort((a, b) => b.t - a.t); },
       async add(r) {
         try { r.k = await req((await os("readwrite")).add(r)); } catch { r.k = Date.now(); memo.push(r); }
@@ -506,27 +580,16 @@
     try { t.buf = await decodeBuf(await t.blob.arrayBuffer()); t.shape = shapeOf(t.buf); } catch { t.shape = null; }
     paint();
   }
-  const when = (ms, sec) => {
-    const d = new Date(ms), hm = d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: sec ? "2-digit" : undefined });
-    return d.toDateString() === new Date().toDateString() ? hm : `${d.getDate()}/${d.getMonth() + 1} ${hm}`;
+  const when = ms => {
+    const d = new Date(ms), hm = d.toLocaleTimeString(T.code, { hour: "numeric", minute: "2-digit" });
+    return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString(T.code, { month: "short", day: "numeric" })}, ${hm}`;
   };
-  const label = r => { const m = Math.floor(r.t / 60000); return when(r.t, takes.some(x => x !== r && Math.floor(x.t / 60000) === m)); };
   let rec = null; // {mr, id}
-  function renderRec() {
-    const box = view && $(".detail .rec"); if (!box) return;
-    const t = take();
-    box.innerHTML = rec && rec.id === view.sel
-      ? `<button class="r-btn rec-on" data-act="rec">Dừng</button>`
-      : `<button class="r-btn" data-act="rec">${I.mic}<span>${t ? "Ghi lại" : "Ghi âm"}</span></button>` +
-        (t ? `<div class="mine"><button data-act="mine">${I.mine}Giọng tôi</button><button data-act="compare">${I.cmp}So sánh</button><button data-act="send">${I.send}Gửi</button></div>` +
-          (takes.length > 1 ? `<div class="takes" role="group" aria-label="Các lần ghi âm">${takes.map(r => `<button data-take="${r.k}"${r.k === picked ? ' class="on" aria-pressed="true"' : ""}>${label(r)}</button>`).join("")}</div>` : "") +
-          (FEEDBACK.length ? `<a class="fb-hint" href="#/info">${I.chat}Gửi cho người Hàn để được góp ý miễn phí</a>` : "") : "");
-  }
   async function toggleRec() {
     if (rec) { rec.mr.stop(); return; }
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch { if (!NATIVE) alert("Không dùng được micro. Hãy cho phép trình duyệt dùng micro."); return; } // the app explains it itself
+    catch { if (!NATIVE) alert(t_("no_mic")); return; } // the app explains it itself
     contStop(); stopAll(); stopMine();
     const id = view.sel, chunks = [];
     let mr; try { mr = new MediaRecorder(stream, { audioBitsPerSecond: 48000 }); } catch { mr = new MediaRecorder(stream); }
@@ -535,10 +598,12 @@
       stream.getTracks().forEach(t => t.stop()); rec = null;
       const blob = new Blob(chunks, { type: mr.mimeType });
       const r = { sid: id, t: Date.now(), type: mr.mimeType, size: blob.size, blob };
-      await recs.add({ ...r });
+      await recs.add({ ...r }); setDone(id, true); // saying a sentence counts as practising it
       if (view && view.sel === id) await loadTakes(id); else renderRec();
     };
-    rec = { mr, id }; mr.start(); renderRec();
+    const me = rec = { mr, id, t0: Date.now() }; mr.start(); renderRec();
+    const clock = () => { if (rec !== me) return; const el = $(".rec-t"); if (el) el.textContent = fmt((Date.now() - me.t0) / 1000); setTimeout(clock, 250); };
+    clock();
   }
   function stopRec() { if (rec && rec.mr.state === "recording") rec.mr.stop(); }
   // my recording plays through Web Audio, from where my voice starts to where it ends
@@ -581,8 +646,8 @@
   async function send() {
     const t = take(); if (!t || !t.buf) return;
     const s = view.items.find(x => x.id === view.sel);
-    const wav = await wavOf(t), name = `HanAm_${String(s.id).padStart(3, "0")}_${s.ko.replace(/[?!.,]/g, "").trim().replace(/\s+/g, "_")}.wav`;
-    const text = `${s.ko} (${s.vi})`;
+    const wav = await wavOf(t), name = `HanEum_${String(s.id).padStart(3, "0")}_${s.ko.replace(/[?!.,]/g, "").trim().replace(/\s+/g, "_")}.wav`;
+    const text = `${s.ko} (${s.tr})`;
     if (NATIVE && NATIVE.share) {
       const b64 = await new Promise(r => { const f = new FileReader(); f.onload = () => r(String(f.result).split(",")[1]); f.readAsDataURL(wav); });
       NATIVE.share(b64, "audio/wav", name, text); return;
@@ -594,125 +659,92 @@
   }
 
   /* ---------- events ---------- */
-  function closeAll() { const m = $(".all-m"); if (m && !m.hidden) { m.hidden = true; $(".all-b").setAttribute("aria-expanded", "false"); } }
   document.addEventListener("click", e => {
-    const tab = e.target.closest("[data-tab]");
-    if (tab && shelf) { const ids = GROUPS.map(g => g.id), d = ids.indexOf(tab.dataset.tab) - ids.indexOf(shelf.gid); if (d) showShelf(tab.dataset.tab, 0, d); return; }
-    const sp = e.target.closest("[data-spage]");
-    if (sp && shelf) { const p = +sp.dataset.spage; if (p !== shelf.page) showShelf(shelf.gid, p, p - shelf.page); return; }
-    const all = e.target.closest("[data-all]");
-    if (all) { const m = $(".all-m"); m.hidden = !m.hidden; all.setAttribute("aria-expanded", !m.hidden); if (!m.hidden && shelf) openGroup(shelf.gid); return; }
-    const ag = e.target.closest("[data-allg]");
-    if (ag) { const g = ag.parentElement; openGroup(g.classList.contains("open") ? "" : g.dataset.g); return; }
-    if (!e.target.closest(".all-m")) closeAll();
-    if (e.target.closest("[data-act=rec-clear]")) {
-      if (confirm("Xóa hết bản ghi âm đã lưu trên máy này?")) recs.clear().then(showUse);
+    const on = q => e.target.closest(q);
+    const bk = on("[data-back]");
+    if (bk) { // a back arrow: the page before when it is the parent (in practice always), else the parent in its place
+      e.preventDefault(); const to = bk.getAttribute("href");
+      if (trail.length > 1 && (bk.dataset.back || trail[trail.length - 2] === to)) history.back(); else { trail.pop(); location.replace(to); }
       return;
     }
+    const sw = on("a[data-swap]"); if (sw) { e.preventDefault(); if (!sw.classList.contains("on")) { trail.pop(); location.replace(sw.getAttribute("href")); } return; }
+    if (on("[data-langs]")) return openLangs();
+    const lg = on("button[data-lang]"); if (lg) { const c = lg.dataset.lang; closeSheet(c === T.code ? null : () => { ls.set("lang", c); location.reload(); }); return; }
+    if (on("[data-clear]")) { if (confirm(t_("s_rec_ask"))) recs.clear().then(useText); return; }
+    const say = on("[data-say]"); if (say) { sayAudio.src = src(pid(say.dataset.say), file()); sayAudio.defaultPlaybackRate = sayAudio.playbackRate = pr(); sayAudio.play().catch(() => {}); return; }
     if (quiz) {
-      const q = e.target.closest("[data-q], [data-qpick]"); if (!q) return;
+      const q = on("[data-q], [data-qpick]"); if (!q) return;
       if (q.dataset.qpick !== undefined) quizPick(+q.dataset.qpick);
       else if (q.dataset.q === "next") quizNext(true);
       else if (!qAudio.paused) qAudio.pause(); else quizSay();
       return;
     }
     if (!view) return;
-    const pick = e.target.closest("[data-pick]");
-    if (pick) { if (pid(pick.dataset.pick) !== view.sel) select(pid(pick.dataset.pick), true); return; }
-    const pg = e.target.closest("[data-page]");
-    if (pg) { view.page = +pg.dataset.page; renderList(); return; }
-    const tk = e.target.closest("[data-take]");
-    if (tk) { stopMine(); picked = +tk.dataset.take; renderRec(); prepTake(); return; }
-    const t = e.target.closest(".detail [data-act]"); if (!t) return;
+    if (on("[data-rules]")) return openRules();
+    if (on("[data-list]")) return openList();
+    const pick = on("[data-pick]"); if (pick) { const id = pid(pick.dataset.pick); closeSheet(() => { if (id !== view.sel) select(id); }); return; }
+    const t = on("[data-act]"); if (!t) return;
     const id = view.sel, i = view.items.findIndex(s => s.id === id);
+    const modes = () => { for (const [c, v] of [[".o-loop", opt.loop], [".o-cont", opt.cont]]) { $(c).classList.toggle("on", v); $(c).setAttribute("aria-pressed", v); } };
     switch (t.dataset.act) {
       case "play":
         if (cont) { contStop(); audio.pause(); setPlay(false); break; }
         if (loaded === curUrl() && !audio.paused) { audio.pause(); setPlay(false); }
-        else if (opt.cont) { cont = { n: 1, gap: null }; contPlay(); }
-        else { stopMine(); const p = view.p; if (loaded !== curUrl()) { ensure(); if (p > 0 && p < 1) seekTo(p); } audio.play(); setPlay(true); }
+        else if (opt.cont && !view.mini) { cont = { n: 1, gap: null }; contPlay(); }
+        else { stopMine(); const p = view.p; if (loaded !== curUrl()) { ensure(); if (p > 0 && p < 1) seekTo(p); } else ensure(); if (view.mini) audio.loop = false; audio.play().catch(() => setPlay(false)); setPlay(true); }
         break;
-      case "loop":
-        opt.loop = !opt.loop; if (opt.loop && opt.cont) { opt.cont = false; contStop(); }
-        $(".detail .loop:not(.cont)").classList.toggle("on", opt.loop); $(".detail .cont").classList.toggle("on", opt.cont); audio.loop = opt.loop; break;
-      case "cont":
-        opt.cont = !opt.cont; if (opt.cont) { opt.loop = false; audio.loop = false; } else contStop();
-        $(".detail .loop:not(.cont)").classList.toggle("on", opt.loop); $(".detail .cont").classList.toggle("on", opt.cont); break;
-      case "fav": t.classList.toggle("on", store.toggle("fav", id)); break;
-      case "done": { t.classList.toggle("on", store.toggle("done", id)); renderList(); const pr = $(".sh-prog"); if (pr) pr.innerHTML = progress(); break; }
+      case "loop": opt.loop = !opt.loop; if (opt.loop && opt.cont) { opt.cont = false; contStop(); } audio.loop = opt.loop; modes(); break;
+      case "cont": opt.cont = !opt.cont; if (opt.cont) { opt.loop = false; audio.loop = false; } else contStop(); modes(); break;
+      case "fav": { const v = store.toggle("fav", id); t.classList.toggle("on", v); t.setAttribute("aria-pressed", v); break; }
+      case "done": setDone(id, !store.get("done").includes(id)); renderRec(); break;
       case "prev": if (i > 0) select(view.items[i - 1].id); break;
       case "next": if (i < view.items.length - 1) select(view.items[i + 1].id); break;
       case "rec": toggleRec(); break;
-      case "rules": openRules(); break;
-      case "mine": contStop(); playMine(take()); break;
+      case "mine": contStop(); if (mineSrc) { stopMine(); paint(); } else playMine(take()); break;
       case "compare": contStop(); (async () => { const tk = take(); if (await playSample() && view && view.sel === id && take() === tk) await playMine(tk); })(); break;
       case "send": send(); break;
     }
   });
   document.addEventListener("change", e => {
-    if (e.target.matches("[data-qrate]")) { setRate(+e.target.value); quizSay(); return; }
-    if (e.target.matches("[data-rate]") && view) {
+    const el = e.target;
+    if (el.matches("[data-srate]")) { setRate(+el.value); return; }
+    if (el.matches("[data-qrate]")) { setRate(+el.value); quizSay(); return; }
+    if (el.matches("[data-take]")) { stopMine(); picked = +el.value; renderRec(); prepTake(); return; }
+    if (el.matches("[data-rate]") && view) {
       const was = file(), playing = loaded && !audio.paused;
-      setRate(+e.target.value);
+      setRate(+el.value);
       if (file() !== was) { stopAll(); loadWave(); if (playing) { ensure(); seekTo(view.p); audio.play(); setPlay(true); } }
       else { if (loaded) audio.defaultPlaybackRate = audio.playbackRate = pr(); paint(); }
       return;
     }
-    const s = e.target.closest("[data-set]"); if (!s || !NATIVE) return;
-    if (s.dataset.set === "remind") { const tm = $("[data-set=time]"); tm.disabled = !s.checked; if (NATIVE.setReminder) NATIVE.setReminder(s.checked, tm.value); }
-    else if (s.dataset.set === "time") { if (NATIVE.setReminder) NATIVE.setReminder(true, s.value); }
-    else if (s.dataset.set === "cell") { if (NATIVE.setCell) NATIVE.setCell(s.checked); }
-    else if (s.dataset.set === "update") { if (NATIVE.setUpdate) NATIVE.setUpdate(s.value); }
+    const k = el.dataset.set; if (!k) return;
+    if (k in show) { setShow(k, el.checked); return; }
+    if (!NATIVE) return;
+    if (k === "remind") { $("[data-set=time]").parentElement.hidden = !el.checked; if (NATIVE.setReminder) NATIVE.setReminder(el.checked, $("[data-set=time]").value); }
+    else if (k === "time") { if (NATIVE.setReminder) NATIVE.setReminder(true, el.value); }
+    else if (k === "update") { if (NATIVE.setUpdate) NATIVE.setUpdate(el.value); }
   });
   // the app answers here, e.g. when notifications were not allowed
-  window.hanamNative = msg => { if (msg && msg.remind === false) { const sw = $("[data-set=remind]"); if (sw) { sw.checked = false; $("[data-set=time]").disabled = true; } } };
-  /* the reading rules, from the button after the Vietnamese-letter reading */
-  let rulesBox = null;
-  function openRules() {
-    if (!rulesBox) {
-      rulesBox = document.createElement("dialog");
-      rulesBox.className = "rules";
-      rulesBox.setAttribute("aria-labelledby", "rules-t");
-      rulesBox.innerHTML = `<div class="rules-h"><h2 id="rules-t">Cách đọc phần phiên âm</h2><button data-close aria-label="Đóng">${I.close}</button></div>
-        <div class="rules-b" tabindex="-1">${C.rules.map(sec => `<section><h3>${esc(sec.h)}</h3><ul>${sec.items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join("")}</div>`;
-      // a click on the dimmed backdrop lands on the dialog itself
-      rulesBox.addEventListener("click", e => { if (e.target === rulesBox || e.target.closest("[data-close]")) rulesBox.close(); });
-      document.body.append(rulesBox);
-    }
-    const b = rulesBox.querySelector(".rules-b");
-    rulesBox.showModal();
-    b.scrollTop = 0; b.focus(); // focus the list, not the close button, so arrow keys scroll it
-  }
+  window.hanamNative = msg => { if (msg && msg.remind === false) { const s = $("[data-set=remind]"); if (s) { s.checked = false; $("[data-set=time]").parentElement.hidden = true; } } };
 
   // drag on the waveform to move through the sentence
   document.addEventListener("pointerdown", e => {
     const w = e.target.closest(".detail .wave:not(.me)"); if (!w || !view) return;
     e.preventDefault(); w.focus(); w.setPointerCapture(e.pointerId);
     contStop();
-    const at = ev => { const r = w.getBoundingClientRect(), d = realDur(), T = line().T || d; seekTo(d ? (ev.clientX - r.left) / r.width * T / d : 0); };
+    const at = ev => { const r = w.getBoundingClientRect(), d = realDur(), len = line().T || d; seekTo(d ? (ev.clientX - r.left) / r.width * len / d : 0); };
     const up = () => { w.removeEventListener("pointermove", at); w.removeEventListener("pointerup", up); w.removeEventListener("pointercancel", up); };
     at(e); w.addEventListener("pointermove", at); w.addEventListener("pointerup", up); w.addEventListener("pointercancel", up);
   });
   document.addEventListener("input", e => {
-    if (e.target.matches("[data-find]") && view) { view.q = e.target.value; view.page = 0; renderList(); }
+    if (e.target.matches("[data-search]")) { found(e.target.value); history.replaceState(history.state, "", "#/search/" + encodeURIComponent(e.target.value)); trail[trail.length - 1] = location.hash; }
     else if (e.target.matches(".seek") && view) seekTo(e.target.value / 1000);
   });
   document.addEventListener("keydown", e => {
-    if (e.key === "Enter" && e.target.matches("[data-search]")) location.hash = "#/search/" + encodeURIComponent(e.target.value);
+    if (e.key === "Enter" && e.target.matches("[data-search]")) e.target.blur();
     else if (e.target.matches(".wave") && view && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); seekTo(view.p + (e.key === "ArrowRight" ? .05 : -.05)); }
-    else if (e.key === "Escape") closeAll();
   });
-
-  // when the tabs do not fit, the mouse wheel moves along them
-  document.addEventListener("wheel", e => {
-    const t = e.target.closest(".tabs");
-    if (!t || t.scrollWidth <= t.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-    t.scrollLeft += e.deltaY; e.preventDefault();
-  }, { passive: false });
 
   window.addEventListener("hashchange", route);
   route();
-
-  /* ---------- static state for design screenshots (?demo) ---------- */
-  if (demo && view) { view.p = .42; setPlay(true); paint(); }
 })();
