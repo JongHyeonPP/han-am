@@ -159,18 +159,8 @@
         <div class="h-h"><h2 class="h2s">${t_("by_topic_home")}</h2><a href="#/practice">${t_("view_all")}${I.fwd}</a></div>
         <div class="h-pics">${pic("#/c/greeting", img(C.cats, "greeting"), t_("h_greet"))}${pic("#/c/food", img(C.cats, "food"), t_("h_food"))}${pic("#/g/travel", img(C.groups, "travel"), t_("h_travel"))}</div>
       </div>`;
-    loadWave(); fitHome(); document.fonts.ready.then(fitHome); // fallback fonts are taller: measure again once the real ones are in
+    loadWave();
   }
-  // a short phone keeps the whole home on one screen: first the spacing tightens, then the topic pictures give up height
-  function fitHome() {
-    const h = $(".h-pics"), main = $("main"); if (!h) return;
-    const over = () => h.getBoundingClientRect().bottom + 4 - $(".nav").getBoundingClientRect().top;
-    main.classList.remove("tight"); h.style.removeProperty("--pic");
-    if (over() <= 0) return;
-    main.classList.add("tight"); const o = over(); if (o <= 0) return;
-    h.style.setProperty("--pic", Math.max(54, $(".h-pics span").getBoundingClientRect().height - o) + "px");
-  }
-  addEventListener("resize", fitHome);
 
 
   /* ---------- practice: all groups, the difficult sounds, the topics of a group ---------- */
