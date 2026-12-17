@@ -28,6 +28,7 @@
   // learners from before there was a choice of language used the Vietnamese edition: they keep it
   if (!ls.get("lang") && (ls.get("done") || ls.get("fav"))) ls.set("lang", "vi");
   const lang = pickLang();
+  if (!ls.get("lang") && !qs.get("lang")) ls.set("lang", lang.code); // from now on a practice record no longer means "from before"
   await new Promise((res, rej) => { const t = document.createElement("script"); t.src = lang.src; t.onload = res; t.onerror = rej; document.head.append(t); });
   const C = window.CONTENT, T = window.LANG, BRAND = T.ui.brand;
   const t_ = (k, v = {}) => (T.ui[k] || k).replace(/\{(\w+)\}/g, (m, n) => n in v ? v[n] : n === "brand" ? BRAND : m);
