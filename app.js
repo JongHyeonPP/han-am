@@ -161,11 +161,14 @@
       </div>`;
     loadWave(); fitHome(); document.fonts.ready.then(fitHome); // fallback fonts are taller: measure again once the real ones are in
   }
-  // a short phone: the topic pictures give up height first, so the whole home stays on one screen
+  // a short phone keeps the whole home on one screen: first the spacing tightens, then the topic pictures give up height
   function fitHome() {
-    const h = $(".h-pics"); if (!h) return; h.style.removeProperty("--pic");
-    const over = h.getBoundingClientRect().bottom + scrollY + 4 - ($(".nav").getBoundingClientRect().top + scrollY); if (over <= 0) return;
-    const now = $(".h-pics span").getBoundingClientRect().height; h.style.setProperty("--pic", Math.max(54, now - over) + "px");
+    const h = $(".h-pics"), main = $("main"); if (!h) return;
+    const over = () => h.getBoundingClientRect().bottom + 4 - $(".nav").getBoundingClientRect().top;
+    main.classList.remove("tight"); h.style.removeProperty("--pic");
+    if (over() <= 0) return;
+    main.classList.add("tight"); const o = over(); if (o <= 0) return;
+    h.style.setProperty("--pic", Math.max(54, $(".h-pics span").getBoundingClientRect().height - o) + "px");
   }
   addEventListener("resize", fitHome);
 
