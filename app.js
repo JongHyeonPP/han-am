@@ -91,9 +91,13 @@
   }
   function allMenu() {
     return `<div class="all"><button class="all-b" data-all aria-expanded="false" aria-label="Tất cả">${I.grid}<span>Tất cả</span>${I.down}</button>
-      <div class="all-m" hidden>${GROUPS.map(g => `<div class="all-g"><b>${esc(g.vi)}<small>${esc(g.ko)}</small></b>${
+      <div class="all-m" hidden>${GROUPS.map(g => `<div class="all-g" data-g="${g.id}"><button class="all-h" data-allg aria-expanded="false">${esc(g.vi)}<small>${esc(g.ko)}</small>${I.down}</button><div class="all-l">${
         g === AM ? PAIRS.map(p => `<a href="#/am/${p.id}">${esc(p.title)}</a>`).join("") :
-        C.cats.filter(c => c.group === g.id).map(c => byCat(c.id).length ? `<a href="#/c/${c.id}">${esc(c.vi)}</a>` : `<span>${esc(c.vi)}</span>`).join("")}</div>`).join("")}</div></div>`;
+        C.cats.filter(c => c.group === g.id).map(c => byCat(c.id).length ? `<a href="#/c/${c.id}">${esc(c.vi)}</a>` : `<span>${esc(c.vi)}</span>`).join("")}</div></div>`).join("")}</div></div>`;
+  }
+  // on phones the menu shows the groups folded: one group open at a time, the one on screen first
+  function openGroup(gid) {
+    document.querySelectorAll(".all-g").forEach(g => { const on = g.dataset.g === gid; g.classList.toggle("open", on); g.firstElementChild.setAttribute("aria-expanded", on); });
   }
   function home(gid, page) {
     const total = C.sentences.length, done = store.get("done").length;
@@ -139,10 +143,34 @@
     history.replaceState(null, "", homeHash(gid, page));
   }
 
+  // a sideways swipe on the topic cards turns the page, and past the group's last page moves to the next group
+  function shelfStep(d) {
+    if (!shelf) return;
+    const ids = GROUPS.map(g => g.id), gi = ids.indexOf(shelf.gid);
+    const n = Math.ceil((shelf.gid === AM.id ? PAIRS.length : C.cats.filter(c => c.group === shelf.gid).length) / PER_SHELF) || 1;
+    const page = shelf.page + d;
+    if (page >= 0 && page < n) showShelf(shelf.gid, page, d);
+    else if (gi + d >= 0 && gi + d < ids.length) showShelf(ids[gi + d], d > 0 ? 0 : 1e9, d); // showShelf keeps the page inside the group
+  }
+  let swipe = null;
+  document.addEventListener("touchstart", e => { swipe = e.touches.length === 1 && e.target.closest(".shelf") ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (!swipe) return;
+    const dx = e.changedTouches[0].clientX - swipe.x, dy = e.changedTouches[0].clientY - swipe.y; swipe = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) shelfStep(dx < 0 ? 1 : -1);
+  }, { passive: true });
+
   /* sentence pages: list on one side, the chosen sentence on the other */
   const PER = 6;
   let view = null; // {items, base, sel, page, q, p}
-  const opt = { speed: "normal", loop: false, cont: false }; // kept while moving between sentences
+  const opt = { rate: 1, loop: false, cont: false }; // kept while moving between sentences
+  // playback rate: at 0.7 and below the slow recording (read at about 0.7) is the base, so slow speeds stay natural
+  const RATES = [0.5, 0.7, 0.85, 1, 1.25], SLOW = 0.7;
+  try { const r = demo ? 1 : +localStorage.getItem("hanam.rate"); if (RATES.includes(r)) opt.rate = r; } catch {}
+  const file = () => opt.rate <= SLOW ? "slow" : "normal";
+  const pr = () => opt.rate / (file() === "slow" ? SLOW : 1); // playbackRate on that file
+  function setRate(r) { opt.rate = r; if (!demo) try { localStorage.setItem("hanam.rate", r); } catch {} }
+  const rateSel = attr => `<label class="rate"><span>Tốc độ</span><select ${attr} aria-label="Tốc độ">${RATES.map(r => `<option value="${r}"${r === opt.rate ? " selected" : ""}>${r.toLocaleString("vi-VN")}×</option>`).join("")}</select>${I.down}</label>`;
   function study(o) {
     view = { unit: "câu", ...o, page: 0, q: "", p: 0 };
     const head = `<a class="back" href="${o.back || "#/"}">${I.back}Chủ đề</a>
@@ -180,7 +208,7 @@
           <input class="seek" type="range" min="0" max="1000" value="0" aria-label="Vị trí" hidden></div>
         <span class="time"><span class="cur">0:00.0</span> / <span class="dur">0:00.0</span></span>
         <span class="me-l" hidden>Bạn</span><div class="wave me" hidden aria-hidden="true"><canvas></canvas></div><span class="time me-t" hidden></span></div>
-      <div class="opts"><div class="speed"><button${opt.speed === "normal" ? ' class="on"' : ""} data-speed="normal">Bình thường</button><i></i><button${opt.speed === "slow" ? ' class="on"' : ""} data-speed="slow">Chậm</button></div>
+      <div class="opts">${rateSel("data-rate")}
         <span class="sep"></span><div class="modes"><button class="loop${opt.loop ? " on" : ""}" data-act="loop">${I.loop}Lặp lại</button>
         <button class="loop cont${opt.cont ? " on" : ""}" data-act="cont">${I.cont}Liên tục</button></div></div>
       <div class="rec"></div>
@@ -222,7 +250,7 @@
       <div class="study-h"><span class="sh-glyph">${glyph(p.title)}</span><h1>${o.title}<small>${o.ko}</small></h1></div>${top}
       <section class="quiz detail"><p class="q-ask">Bạn nghe thấy từ nào?</p>
         <div class="q-top"><button class="play" data-q="play" aria-label="Nghe">${I.ring}<span class="ic">${I.play}</span></button>
-          <div class="speed"><button${opt.speed === "normal" ? ' class="on"' : ""} data-qspeed="normal">Bình thường</button><i></i><button${opt.speed === "slow" ? ' class="on"' : ""} data-qspeed="slow">Chậm</button></div></div>
+          ${rateSel("data-qrate")}</div>
         <div class="q-ch"></div><p class="q-res" aria-live="polite"></p>
         <div class="q-nav"><span class="q-score"></span><button class="q-next" data-q="next">Từ khác${I.fwd}</button></div></section>`;
     quiz = { p, order: shuffle(p.sets.map((_, i) => i)), k: -1, right: 0, n: 0, set: null, word: null, got: null };
@@ -234,7 +262,7 @@
   qAudio.addEventListener("ended", () => qPlay(false));
   qAudio.addEventListener("pause", () => qPlay(false));
   function qPlay(on) { const b = $(".quiz .play .ic"); if (b) b.innerHTML = on ? I.pause : I.play; }
-  function quizSay() { if (!quiz) return; qAudio.src = src(quiz.word.id, opt.speed); qAudio.play().then(() => qPlay(true)).catch(() => {}); }
+  function quizSay() { if (!quiz) return; qAudio.src = src(quiz.word.id, file()); qAudio.defaultPlaybackRate = qAudio.playbackRate = pr(); qAudio.play().then(() => qPlay(true)).catch(() => {}); }
   function quizNext(say) {
     quiz.k++; if (quiz.k && quiz.k % quiz.order.length === 0) shuffle(quiz.order);
     quiz.set = quiz.p.sets[quiz.order[quiz.k % quiz.order.length]];
@@ -316,11 +344,12 @@
   /* ---------- audio + waveform ---------- */
   const audio = new Audio();
   let loaded = ""; // file now in the shared audio element
-  const curUrl = () => view ? src(view.sel, opt.speed) : "";
+  const curUrl = () => view ? src(view.sel, file()) : "";
   const dur = () => loaded === curUrl() && isFinite(audio.duration) && audio.duration ? audio.duration : wave ? wave.dur : 0;
   function setPlay(on) { const b = $(".detail .play"); if (b && !b.classList.contains("gap")) b.querySelector(".ic").innerHTML = on ? I.pause : I.play; }
   function stopAll() { audio.pause(); loaded = ""; setPlay(false); }
-  function ensure() { const u = curUrl(); if (loaded !== u) { audio.src = u; loaded = u; } audio.loop = opt.loop; }
+  function ensure() { const u = curUrl(); if (loaded !== u) { audio.src = u; loaded = u; } audio.defaultPlaybackRate = audio.playbackRate = pr(); audio.loop = opt.loop; }
+  const realDur = () => dur() / pr(); // how long it sounds at the chosen rate
   function seekTo(p) {
     view.p = Math.min(1, Math.max(0, p)); ensure();
     const set = () => { if (isFinite(audio.duration)) audio.currentTime = view.p * audio.duration; };
@@ -349,20 +378,20 @@
   const ACC = "#A95043", DIM = "#D9CDB9", ME = "#5E544A", ME_DIM = "#CBC1B1";
   // one time line for both rows: my voice starts where the sample voice starts
   function line() {
-    const d = dur(), t = take();
+    const d = realDur(), t = take();
     if (!t || !t.shape) return { T: d, off: 0 };
-    const off = (wave ? wave.on : 0) - (t.shape.on - t.shape.a);
+    const off = (wave ? wave.on / pr() : 0) - (t.shape.on - t.shape.a);
     return { T: Math.max(d, off + (t.shape.b - t.shape.a)), off };
   }
-  function bars(box, T, from, env, upTo, on, off) {
+  function bars(box, T, from, env, upTo, on, off, k = 1) { // k: seconds of the file per second on the line
     const cv = box.firstElementChild, { width: w, height: h } = box.getBoundingClientRect(), r = window.devicePixelRatio || 1;
     if (!w || !h) return;
     if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
     const g = cv.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
     const bw = 3, gap = 2, n = Math.floor((w + gap) / (bw + gap)), x0 = (w - (n * (bw + gap) - gap)) / 2;
-    const len = env ? env.length * DT : T;
+    const len = env ? env.length * DT : T * k;
     for (let i = 0; i < n; i++) {
-      const t0 = i / n * T - from, t1 = (i + 1) / n * T - from; // time inside this sound
+      const t0 = (i / n * T - from) * k, t1 = ((i + 1) / n * T - from) * k; // time inside this sound
       if (T > 0 && (t1 <= 0 || t0 >= len)) continue; // outside the sound: no bar
       let a = 0;
       if (env) { const lo = Math.max(0, Math.floor(t0 / DT)), hi = Math.min(env.length, Math.max(lo + 1, Math.ceil(t1 / DT))); for (let j = lo; j < hi; j++) a = Math.max(a, env[j]); }
@@ -373,12 +402,12 @@
   }
   function paint() {
     if (!view) return;
-    const d = dur();
+    const d = realDur();
     $(".detail .cur").textContent = fmt(view.p * d); $(".detail .dur").textContent = fmt(d);
     const sk = $(".detail .seek"); sk.value = view.p * 1000; sk.style.setProperty("--v", view.p * 100 + "%");
     const { T, off } = line(), t = take();
     const box = $(".detail .wave");
-    if (!box.hidden) { box.setAttribute("aria-valuenow", Math.round(view.p * 100)); bars(box, T, 0, wave && wave.env, view.p * d, ACC, DIM); }
+    if (!box.hidden) { box.setAttribute("aria-valuenow", Math.round(view.p * 100)); bars(box, T, 0, wave && wave.env, view.p * d, ACC, DIM, pr()); }
     const meBox = $(".detail .wave.me"), has = !!(t && t.shape);
     meBox.hidden = $(".detail .me-l").hidden = $(".detail .me-t").hidden = !has;
     $(".detail .player").classList.toggle("two", has);
@@ -403,7 +432,7 @@
 
   /* ---------- continuous listening: each sentence twice, a pause to say it back, then the next ---------- */
   const CONT_TIMES = 2;
-  const gapMs = () => Math.round((dur() + 1) * 1000); // the sentence's length and one second more
+  const gapMs = () => Math.round((realDur() + 1) * 1000); // the sentence's length and one second more
   let cont = null; // {n: times played, gap: timer while the learner speaks}
   function contPlay() {
     if (!view) return;
@@ -569,16 +598,17 @@
     const sp = e.target.closest("[data-spage]");
     if (sp && shelf) { const p = +sp.dataset.spage; if (p !== shelf.page) showShelf(shelf.gid, p, p - shelf.page); return; }
     const all = e.target.closest("[data-all]");
-    if (all) { const m = $(".all-m"); m.hidden = !m.hidden; all.setAttribute("aria-expanded", !m.hidden); return; }
+    if (all) { const m = $(".all-m"); m.hidden = !m.hidden; all.setAttribute("aria-expanded", !m.hidden); if (!m.hidden && shelf) openGroup(shelf.gid); return; }
+    const ag = e.target.closest("[data-allg]");
+    if (ag) { const g = ag.parentElement; openGroup(g.classList.contains("open") ? "" : g.dataset.g); return; }
     if (!e.target.closest(".all-m")) closeAll();
     if (e.target.closest("[data-act=rec-clear]")) {
       if (confirm("Xóa hết bản ghi âm đã lưu trên máy này?")) recs.clear().then(showUse);
       return;
     }
     if (quiz) {
-      const q = e.target.closest("[data-q], [data-qpick], [data-qspeed]"); if (!q) return;
+      const q = e.target.closest("[data-q], [data-qpick]"); if (!q) return;
       if (q.dataset.qpick !== undefined) quizPick(+q.dataset.qpick);
-      else if (q.dataset.qspeed) { opt.speed = q.dataset.qspeed; document.querySelectorAll("[data-qspeed]").forEach(b => b.classList.toggle("on", b === q)); quizSay(); }
       else if (q.dataset.q === "next") quizNext(true);
       else if (!qAudio.paused) qAudio.pause(); else quizSay();
       return;
@@ -590,17 +620,8 @@
     if (pg) { view.page = +pg.dataset.page; renderList(); return; }
     const tk = e.target.closest("[data-take]");
     if (tk) { stopMine(); picked = +tk.dataset.take; renderRec(); prepTake(); return; }
-    const t = e.target.closest(".detail [data-act], .detail [data-speed]"); if (!t) return;
+    const t = e.target.closest(".detail [data-act]"); if (!t) return;
     const id = view.sel, i = view.items.findIndex(s => s.id === id);
-    if (t.dataset.speed) {
-      if (opt.speed === t.dataset.speed) return;
-      const wasPlaying = loaded && !audio.paused;
-      opt.speed = t.dataset.speed;
-      document.querySelectorAll(".detail [data-speed]").forEach(b => b.classList.toggle("on", b === t));
-      stopAll(); view.p = 0; loadWave();
-      if (wasPlaying) { ensure(); audio.play(); setPlay(true); }
-      return;
-    }
     switch (t.dataset.act) {
       case "play":
         if (cont) { contStop(); audio.pause(); setPlay(false); break; }
@@ -626,6 +647,14 @@
     }
   });
   document.addEventListener("change", e => {
+    if (e.target.matches("[data-qrate]")) { setRate(+e.target.value); quizSay(); return; }
+    if (e.target.matches("[data-rate]") && view) {
+      const was = file(), playing = loaded && !audio.paused;
+      setRate(+e.target.value);
+      if (file() !== was) { stopAll(); loadWave(); if (playing) { ensure(); seekTo(view.p); audio.play(); setPlay(true); } }
+      else { if (loaded) audio.defaultPlaybackRate = audio.playbackRate = pr(); paint(); }
+      return;
+    }
     const s = e.target.closest("[data-set]"); if (!s || !NATIVE) return;
     if (s.dataset.set === "remind") { const tm = $("[data-set=time]"); tm.disabled = !s.checked; if (NATIVE.setReminder) NATIVE.setReminder(s.checked, tm.value); }
     else if (s.dataset.set === "time") { if (NATIVE.setReminder) NATIVE.setReminder(true, s.value); }
@@ -656,7 +685,7 @@
     const w = e.target.closest(".detail .wave:not(.me)"); if (!w || !view) return;
     e.preventDefault(); w.focus(); w.setPointerCapture(e.pointerId);
     contStop();
-    const at = ev => { const r = w.getBoundingClientRect(), d = dur(), T = line().T || d; seekTo(d ? (ev.clientX - r.left) / r.width * T / d : 0); };
+    const at = ev => { const r = w.getBoundingClientRect(), d = realDur(), T = line().T || d; seekTo(d ? (ev.clientX - r.left) / r.width * T / d : 0); };
     const up = () => { w.removeEventListener("pointermove", at); w.removeEventListener("pointerup", up); w.removeEventListener("pointercancel", up); };
     at(e); w.addEventListener("pointermove", at); w.addEventListener("pointerup", up); w.addEventListener("pointercancel", up);
   });
