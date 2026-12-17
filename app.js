@@ -132,16 +132,14 @@
     const pic = (href, src, text) => `<a href="${href}">${src ? `<img src="${src}" alt="">` : ""}<b>${text}</b></a>`;
     view = { items: [s], base: "", sel: s.id, p: 0, mini: true };
     app.innerHTML = `
-      <section class="hero"><h1>${t_("hero").split("|").map(esc).join("<br>")}</h1></section>
       ${searchBox()}
       ${l ? goOn(l) : ""}
       <section class="today detail"><div class="t-h"><h2>${t_("today")}</h2><button class="ib mark${on ? " on" : ""}" data-act="fav" aria-label="${t_("save")}" aria-pressed="${on}">${I.mark}</button></div>
-        <div class="ko" lang="ko">${esc(s.ko)}</div><p class="tr">${esc(s.tr)}</p>
-        ${player()}
-        <a class="btn" href="#/c/${s.cat}/${s.id}">${I.mic}${t_("practice_speaking")}</a></section>
+        <div class="t-m"><div><div class="ko" lang="ko">${esc(s.ko)}</div><p class="tr">${esc(s.tr)}</p></div>${playBtn()}</div>
+        <div class="t-f">${waveBox()}<a class="btn" href="#/c/${s.cat}/${s.id}">${I.mic}${t_("practice_speaking")}</a></div></section>
       <section class="h-top"><div class="h-h"><h2>${t_("by_topic_home")}</h2><a href="#/practice">${t_("view_all")}${I.fwd}</a></div>
         <div class="h-pics">${pic("#/c/greeting", img(C.cats, "greeting"), t_("h_greet"))}${pic("#/c/food", img(C.cats, "food"), t_("h_food"))}${pic("#/g/travel", img(C.groups, "travel"), t_("h_travel"))}</div></section>
-      <a class="h-am" href="#/practice/sounds"><span class="seal" lang="ko">ㄱ</span><span><b>${t_("tricky")}</b><small lang="ko">ㄱ · ㄲ · ㅋ</small></span>${I.fwd}</a>`;
+      <a class="h-am" href="#/practice/sounds"><span class="seal" lang="ko">ㄱ</span><b>${t_("tricky")}</b><small lang="ko">ㄱ · ㄲ · ㅋ</small>${I.fwd}</a>`;
     loadWave(); watch();
   }
   function goOn(s) {
@@ -219,9 +217,11 @@
   function setRate(r) { opt.rate = r; if (!demo) try { localStorage.setItem("hanam.rate", r); } catch {} }
   const sel = (attr, opts, cur, name) => `<label class="dd"><select ${attr} aria-label="${name}">${opts.map(([v, t]) => `<option value="${v}"${String(v) === String(cur) ? " selected" : ""}>${t}</option>`).join("")}</select>${I.down}</label>`;
   const rateSel = attr => sel(attr, RATES.map(r => [r, `${r.toLocaleString(T.code)}×`]), opt.rate, t_("speed"));
-  const player = () => `<div class="player"><button class="play" data-act="play" aria-label="${t_("play")}">${I.ring}<span class="ic">${I.play}</span></button>
-      <div class="wave" role="slider" tabindex="0" aria-label="${t_("position")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><canvas></canvas></div>
-      <input class="seek" type="range" min="0" max="1000" value="0" aria-label="${t_("position")}" hidden><span class="time">0:00</span></div>`;
+  const playBtn = () => `<button class="play" data-act="play" aria-label="${t_("play")}">${I.ring}<span class="ic">${I.play}</span></button>`;
+  const waveBox = () => `<div class="wave" role="slider" tabindex="0" aria-label="${t_("position")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><canvas></canvas></div>
+      <input class="seek" type="range" min="0" max="1000" value="0" aria-label="${t_("position")}" hidden><span class="time">0:00</span>`;
+  const player = () => `<div class="player">${playBtn()}
+      ${waveBox()}</div>`;
   function study(o) {
     const first = o.items.find(s => s.id === o.sel) || o.items.find(s => !store.get("done").includes(s.id)) || o.items[0];
     view = { ...o, p: 0 };
