@@ -301,6 +301,7 @@ main{flex:1;display:flex;flex-direction:column;padding:0 var(--pad) 24px}
 .box em{font-style:normal;font-size:14.5px;color:var(--soft)}
 .box>*>svg:last-child{width:18px;height:18px;margin-left:-6px}
 .box .dl{flex-wrap:wrap;gap:6px 14px;padding:6px 0}
+.box .dl b{flex:1 0 auto}
 .box .dl .dd{margin-left:auto}
 .box .dl select{max-width:240px}
 .box input[type=time]{min-height:40px;padding:4px 10px;border:1px solid #A89985;border-radius:8px;background:var(--card);font-size:15px}
