@@ -16,7 +16,7 @@
   const byCat = id => C.sentences.filter(s => s.cat === id);
   const fmt = t => isFinite(t) ? `0:${String(Math.floor(t)).padStart(2, "0")}.${Math.floor((t % 1) * 10)}` : "0:00.0";
   const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase();
-  const AV = "91a519a0"; // version of the audio folder, filled in by .githooks/stamp.js
+  const AV = "3249ac02"; // version of the audio folder, filled in by .githooks/stamp.js
   const src = (id, speed) => typeof id === "string" ? `audio/w/${id}_${speed}.mp3?v=${AV}` : `audio/${String(id).padStart(3, "0")}_${speed}.mp3?v=${AV}`;
   const pid = v => /^\d+$/.test(v) ? +v : v; // ids in the page: numbers for sentences, w001 for words
   // the difficult sounds come after the groups as one more tab; each contrast is one card
@@ -117,7 +117,11 @@
     t.classList.toggle("fl", over && t.scrollLeft > 1);
     t.classList.toggle("fr", over && t.scrollLeft < t.scrollWidth - t.clientWidth - 1);
   }
-  function showTab() { const on = $(".tab.on"); if (on) on.scrollIntoView({ block: "nearest", inline: "center" }); fitTabs(); }
+  function showTab() { // the chosen tab to the middle of the bar, without moving the page up or down
+    const t = $(".tabs"), on = $(".tab.on");
+    if (t && on) t.scrollLeft = on.offsetLeft - t.offsetLeft - (t.clientWidth - on.offsetWidth) / 2;
+    fitTabs();
+  }
   window.addEventListener("resize", fitTabs);
   document.addEventListener("scroll", e => { if (e.target.classList && e.target.classList.contains("tabs")) fitTabs(); }, true);
   if (document.fonts) document.fonts.ready.then(showTab); // tab widths change once the title font arrives
