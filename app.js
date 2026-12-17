@@ -6,7 +6,7 @@
   const demo = qs.has("demo");
   // the Android app adds window.HanAmApp; ?demo&app fakes it for design screenshots
   const NATIVE = window.HanAmApp || (demo && qs.has("app") ? { fake: true, settings: () => '{"remind":true,"time":"20:00","cell":false,"update":"wifi","version":"1.3"}' } : null);
-  const mem = { done: [1, 2, 3, 4, 258, 25, 26], fav: [2, 27] }; // ?demo (design screenshots) keeps progress here instead of localStorage
+  const mem = { done: [1, 2, 3, 4, 5, 258, 25, 26], fav: [2, 27] }; // ?demo (design screenshots) keeps progress here instead of localStorage
   const ls = {
     get(k) { if (demo) return null; try { return localStorage.getItem("hanam." + k); } catch { return null; } },
     set(k, v) { if (!demo) try { localStorage.setItem("hanam." + k, v); } catch {} },
@@ -87,6 +87,9 @@
     share: svg(`<path d="M12 15V3.5M8 7l4-3.8L16 7M6.5 10.5H4.8v10h14.4v-10h-1.7"/>`),
     back: svg(`<path d="M15 5l-7 7 7 7"/>`),
     fwd: svg(`<path d="M9 5l7 7-7 7"/>`),
+    arrow: svg(`<path d="M4.5 12h15M13.5 6l6 6-6 6"/>`),
+    phones: svg(`<path d="M4.5 15v-3a7.5 7.5 0 0 1 15 0v3"/><rect x="3.5" y="13.5" width="4.5" height="7" rx="2"/><rect x="16" y="13.5" width="4.5" height="7" rx="2"/>`),
+    cards: svg(`<rect x="3.5" y="8" width="14" height="11" rx="2" transform="rotate(-8 10.5 13.5)"/><path d="M8.5 5.2l9.6-1.3a2 2 0 0 1 2.2 1.7l1.1 8a2 2 0 0 1-1.7 2.2"/>`),
     down: svg(`<path d="M6 9.5l6 6 6-6"/>`),
     help: svg(`<circle cx="12" cy="12" r="9"/><path d="M9.7 9.6a2.4 2.4 0 1 1 3.3 2.2c-.6.3-1 .8-1 1.4v.5"/><circle class="dot" cx="12" cy="16.6" r=".5"/>`),
     close: svg(`<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>`),
@@ -123,29 +126,49 @@
   const tabs = l => `<div class="tabs" role="tablist">${l.map(([href, text, on, ic]) => `<a href="${href}" role="tab" data-swap${on ? ' class="on" aria-selected="true"' : ""}>${ic || ""}${text}</a>`).join("")}</div>`;
 
   /* ---------- home ---------- */
+  const GOAL = 5; // sentences marked practised today; recording one marks it
+  // a five-petal plum blossom as one outline, so the empty one is a clean line
+  const PLUM = (() => { let d = ""; for (let i = 0; i <= 120; i++) { const t = i / 120 * 2 * Math.PI, r = 4.6 + 5.2 * Math.pow(Math.abs(Math.cos(2.5 * (t + Math.PI / 2))), .55); d += `${i ? "L" : "M"}${(12 + r * Math.cos(t)).toFixed(2)} ${(12 + r * Math.sin(t)).toFixed(2)}`; } return d + "z"; })();
+  const plum = on => `<svg viewBox="0 0 24 24" class="plum${on ? " on" : ""}"><path d="${PLUM}"/>${on ? `<circle cx="12" cy="12" r="2.1"/>${[0, 1, 2, 3, 4].map(i => { const a = -Math.PI / 2 + i * 2 * Math.PI / 5 + Math.PI / 5; return `<circle class="st" cx="${(12 + 3.4 * Math.cos(a)).toFixed(2)}" cy="${(12 + 3.4 * Math.sin(a)).toFixed(2)}" r=".75"/>`; }).join("")}` : ""}</svg>`;
   function home() {
-    // a sentence a day from the everyday groups: the others often need their topic to make sense
-    const pool = C.sentences.filter(x => ["basic", "life"].includes(C.cats.find(c => c.id === x.cat).group));
-    const s = pool[Math.floor(Date.parse(day()) / 864e5) * 37 % pool.length], on = store.get("fav").includes(s.id);
-    const last = demo ? (qs.has("back") ? 25 : 0) : +ls.get("last"), l = C.sentences.find(x => x.id === last);
+    // a sentence a day from the everyday groups (the others often need their topic to make sense), short enough for one line
+    const pool = C.sentences.filter(x => ["basic", "life"].includes(C.cats.find(c => c.id === x.cat).group) && x.ko.length <= 12);
+    const s = demo ? C.sentences.find(x => x.id === 321) : pool[Math.floor(Date.parse(day()) / 864e5) * 37 % pool.length], on = store.get("fav").includes(s.id);
+    // where to go on: the last sentence opened, else the first topic
+    const last = demo ? (qs.has("new") ? 0 : 5) : +ls.get("last"), cur = C.sentences.find(x => x.id === last), cat = C.cats.find(c => c.id === (cur ? cur.cat : C.cats[0].id));
+    const list = byCat(cat.id), nDone = countDone(list), goTo = cur ? `#/c/${cat.id}/${cur.id}` : `#/c/${cat.id}`;
+    const today = Math.min((log.get()[day()] || []).length, 999), lit = Math.min(today, GOAL);
     const img = (a, id) => (a.find(x => x.id === id) || {}).img;
-    const pic = (href, src, text) => `<a href="${href}">${src ? `<img src="${src}" alt="">` : ""}<b>${text}</b></a>`;
+    const pic = (href, src, text) => `<a href="${href}"><span>${src ? `<img src="${src}" alt="">` : ""}</span><b>${text}</b></a>`;
+    // quick practice: listening goes to the first contrast not finished yet, review to saved sentences
+    const pair = PAIRS.find(p => countDone(wordsOf(p)) < wordsOf(p).length) || PAIRS[0], favs = store.get("fav");
+    const quick = [["speak", `#/c/${s.cat}/${s.id}`, I.mic], ["listen", `#/am/${pair.id}`, I.phones], ["sounds", "#/practice/sounds", I.wave], ["review", favs.length ? `#/fav/${favs[favs.length - 1]}` : "#/saved", I.cards]];
     view = { items: [s], base: "", sel: s.id, p: 0, mini: true };
     app.innerHTML = `
-      ${searchBox()}
-      ${l ? goOn(l) : ""}
-      <section class="today detail"><div class="t-h"><h2>${t_("today")}</h2><button class="ib mark${on ? " on" : ""}" data-act="fav" aria-label="${t_("save")}" aria-pressed="${on}">${I.mark}</button></div>
-        <div class="t-m"><div><div class="ko" lang="ko">${esc(s.ko)}</div><p class="tr">${esc(s.tr)}</p></div>${playBtn()}</div>
-        <div class="t-f">${waveBox()}<a class="btn" href="#/c/${s.cat}/${s.id}">${I.mic}${t_("practice_speaking")}</a></div></section>
-      <section class="h-top"><div class="h-h"><h2>${t_("by_topic_home")}</h2><a href="#/practice">${t_("view_all")}${I.fwd}</a></div>
-        <div class="h-pics">${pic("#/c/greeting", img(C.cats, "greeting"), t_("h_greet"))}${pic("#/c/food", img(C.cats, "food"), t_("h_food"))}${pic("#/g/travel", img(C.groups, "travel"), t_("h_travel"))}</div></section>
-      <a class="h-am" href="#/practice/sounds"><span class="seal" lang="ko">ㄱ</span><b>${t_("tricky")}</b><small lang="ko">ㄱ · ㄲ · ㅋ</small>${I.fwd}</a>`;
-    loadWave(); watch();
+      <section class="hero"><img class="h-art" src="${$("link[data-hero]").getAttribute("href")}" alt="">
+        <h1 lang="ko">안녕하세요!</h1>
+        <p class="h-now">${esc(cat.tr)} · ${nDone}/${list.length}</p>
+        <div class="goal" role="img" aria-label="${t_("goal_aria", { n: today, m: GOAL })}"><span>${t_("goal")}</span><b>${today} / ${GOAL}</b>
+          <span class="plums">${Array.from({ length: GOAL }, (_, i) => plum(i < lit)).join("")}</span></div>
+        <a class="btn h-go" href="${goTo}">${t_(cur ? "continue" : "start")}${I.arrow}</a></section>
+      <div class="surface">
+        <h2 class="h2s">${t_("quick")}</h2>
+        <div class="quick">${quick.map(([k, href, ic]) => `<a class="q-${k}" href="${href}"><span>${ic}</span>${t_("q_" + k)}</a>`).join("")}</div>
+        <section class="today detail"><a class="t-txt" href="#/c/${s.cat}/${s.id}"><small>${t_("phrase")}</small><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></a>
+          <div class="t-act"><button class="ib mark${on ? " on" : ""}" data-act="fav" aria-label="${t_("save")}" aria-pressed="${on}">${I.mark}</button>${playBtn()}</div></section>
+        <div class="h-h"><h2 class="h2s">${t_("by_topic_home")}</h2><a href="#/practice">${t_("view_all")}${I.fwd}</a></div>
+        <div class="h-pics">${pic("#/c/greeting", img(C.cats, "greeting"), t_("h_greet"))}${pic("#/c/food", img(C.cats, "food"), t_("h_food"))}${pic("#/g/travel", img(C.groups, "travel"), t_("h_travel"))}</div>
+      </div>`;
+    loadWave(); fitHome(); document.fonts.ready.then(fitHome); // fallback fonts are taller: measure again once the real ones are in
   }
-  function goOn(s) {
-    const c = C.cats.find(x => x.id === s.cat), list = byCat(c.id), n = countDone(list);
-    return `<a class="h-cont" href="#/c/${c.id}/${s.id}">${c.img ? `<img src="${c.img}" alt="">` : ""}<span><small>${t_("continue")}</small><b>${esc(c.tr)}</b><em lang="ko">${esc(s.ko)}</em><span class="prog"><i>${n}/${list.length}</i>${bar(n, list.length)}</span></span>${I.fwd}</a>`;
+  // a short phone: the topic pictures give up height first, so the whole home stays on one screen
+  function fitHome() {
+    const h = $(".h-pics"); if (!h) return; h.style.removeProperty("--pic");
+    const over = h.getBoundingClientRect().bottom + scrollY + 4 - ($(".nav").getBoundingClientRect().top + scrollY); if (over <= 0) return;
+    const now = $(".h-pics span").getBoundingClientRect().height; h.style.setProperty("--pic", Math.max(54, now - over) + "px");
   }
+  addEventListener("resize", fitHome);
+
 
   /* ---------- practice: all groups, the difficult sounds, the topics of a group ---------- */
   function practice(sounds) {
@@ -361,7 +384,7 @@
   }
 
   /* ---------- header, bottom menu, sheets ---------- */
-  $(".top").innerHTML = `<a class="logo" href="#/"><img src="${$("link[data-logo]").getAttribute("href")}" alt=""><b>${BRAND}</b></a><button class="lang" data-langs aria-label="${t_("language")}">${I.globe}<span>${T.name}</span>${I.down}</button><i></i><a class="ib" href="#/settings" aria-label="${t_("settings")}">${I.gear}</a>`;
+  $(".top").innerHTML = `<a class="logo" href="#/"><img src="${$("link[data-logo]").getAttribute("href")}" alt=""><b>${BRAND}</b></a><a class="ib" href="#/search" aria-label="${t_("search")}">${I.search}</a><i></i><button class="lang" data-langs aria-label="${t_("language")}: ${T.name}">${I.globe}<span>${T.code.toUpperCase()}</span>${I.down}</button><i></i><a class="ib" href="#/settings" aria-label="${t_("settings")}">${I.gear}</a>`;
   $(".nav").innerHTML = [["", I.home, "home"], ["practice", I.book, "practice"], ["saved", I.mark, "saved"], ["learning", I.chart, "learning"]].map(([h, ic, k]) => `<a href="#/${h}" data-nav="${k}">${ic}<span>${t_("nav_" + k)}</span></a>`).join("");
   let box = null, after = null; // the open sheet; the phone's back button closes it first
   function sheet(title, html) {
@@ -448,7 +471,7 @@
     shapeOfUrl(url).then(w => { if (curUrl() !== url) return; wave = w; paint(); })
       .catch(() => { // no waveform: fall back to a plain slider
         if (curUrl() !== url) return;
-        $(".detail .wave").hidden = true; $(".detail .seek").hidden = false;
+        const w = $(".detail .wave"); if (!w) return; w.hidden = true; $(".detail .seek").hidden = false;
         const a = new Audio(); a.preload = "metadata";
         a.onloadedmetadata = () => { if (curUrl() === url && view.sel === id) { wave = { env: null, dur: a.duration, on: 0 }; paint(); } };
         a.src = url;
