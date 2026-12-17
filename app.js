@@ -28,7 +28,7 @@
   const matches = q => s => [s.ko, s.sound, s.read, s.vi].some(t => norm(t).includes(q));
   // where learners send a recording for free feedback; set once the owner gives the chat link
   // where learners send recordings for free feedback: a messenger shows once its link is filled in
-  const FEEDBACK = [{ app: "Zalo", url: "" }, { app: "KakaoTalk", url: "" }].filter(x => x.url);
+  const FEEDBACK = [{ app: "Zalo", url: "" }, { app: "KakaoTalk", url: "https://open.kakao.com/o/sGqDDP1i" }].filter(x => x.url);
 
   /* ---------- views ---------- */
   const I = {
@@ -291,7 +291,7 @@
         <div class="study-h"><h1>Thông tin<small>정보</small></h1></div>
         ${FEEDBACK.length ? `<section class="i-sec fb" id="gop-y"><h2>Góp ý phát âm miễn phí<small>무료 발음 피드백</small></h2>
           <p>Gửi bản ghi âm của bạn cho người Hàn làm trang này. Bạn sẽ được nghe góp ý về phát âm, hoàn toàn miễn phí.</p>
-          <ol><li>Kết bạn qua ${esc(apps)} bằng nút dưới đây.</li><li>Ghi âm một câu, nhấn <b>Gửi</b> rồi chọn ${esc(apps)}.</li></ol>
+          <ol><li>Nhấn nút dưới đây để mở cuộc trò chuyện qua ${esc(apps)}.</li><li>Ghi âm một câu, nhấn <b>Gửi</b> rồi chọn ${esc(apps)}.</li></ol>
           <div class="i-btns">${FEEDBACK.map(x => `<a class="i-btn" href="${esc(x.url)}" target="_blank" rel="noopener">${I.chat}Mở ${esc(x.app)}</a>`).join("")}</div></section>` : ""}
         <section class="i-sec"><h2>Cài đặt<small>설정</small></h2>
           ${NATIVE ? `<div class="i-row"><label for="sw-remind">Nhắc luyện mỗi ngày</label><input type="time" data-set="time" value="${esc(set.time || "20:00")}"${set.remind ? "" : " disabled"} aria-label="Giờ nhắc">${sw("remind", set.remind).replace("<input", '<input id="sw-remind"')}</div>
