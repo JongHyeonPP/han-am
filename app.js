@@ -5,7 +5,7 @@
   const qs = new URLSearchParams(location.search);
   const demo = qs.has("demo");
   // the Android app adds window.HanAmApp; ?demo&app fakes it for design screenshots
-  const NATIVE = window.HanAmApp || (demo && qs.has("app") ? { fake: true, settings: () => '{"remind":true,"time":"20:00","cell":false,"version":"1.1"}' } : null);
+  const NATIVE = window.HanAmApp || (demo && qs.has("app") ? { fake: true, settings: () => '{"remind":true,"time":"20:00","cell":false,"update":"wifi","version":"1.2"}' } : null);
   const mem = { done: [1, 2], fav: [] }; // ?demo (design screenshots) keeps progress here instead of localStorage
   const store = {
     get(k) { if (demo) return [...mem[k]]; try { return JSON.parse(localStorage.getItem("hanam." + k)) || []; } catch { return []; } },
@@ -28,6 +28,8 @@
   const matches = q => s => [s.ko, s.sound, s.read, s.vi].some(t => norm(t).includes(q));
   // where learners send a recording for free feedback; set once the owner gives the chat link
   // where learners send recordings for free feedback: a messenger shows once its link is filled in
+  // the app 1.2 and later: how new content is fetched (older apps only have the mobile-data switch)
+  const UPDATES = [["wifi", "Chỉ khi có Wi-Fi"], ["cell", "Wi-Fi và dữ liệu di động"], ["off", "Không tự động tải"]];
   const FEEDBACK = [{ app: "Zalo", url: "https://zaloapp.com/qr/p/i4j8rt47stfp?src=qr" }, { app: "KakaoTalk", url: "https://open.kakao.com/o/sGqDDP1i" }].filter(x => x.url);
 
   /* ---------- views ---------- */
@@ -295,7 +297,8 @@
           <div class="i-btns">${FEEDBACK.map(x => `<a class="i-btn" href="${esc(x.url)}" target="_blank" rel="noopener">${I.chat}Mở ${esc(x.app)}</a>`).join("")}</div></section>` : ""}
         <section class="i-sec"><h2>Cài đặt<small>설정</small></h2>
           ${NATIVE ? `<div class="i-row"><label for="sw-remind">Nhắc luyện mỗi ngày</label><input type="time" data-set="time" value="${esc(set.time || "20:00")}"${set.remind ? "" : " disabled"} aria-label="Giờ nhắc">${sw("remind", set.remind).replace("<input", '<input id="sw-remind"')}</div>
-          <div class="i-row"><label for="sw-cell">Tải nội dung mới bằng dữ liệu di động<small>Mặc định chỉ tải khi có Wi-Fi.</small></label>${sw("cell", set.cell).replace("<input", '<input id="sw-cell"')}</div>` : ""}
+          ${set.update ? `<div class="i-row i-wrap"><label for="sel-update">Tải nội dung mới</label><div class="rate"><select id="sel-update" data-set="update">${UPDATES.map(([v, t]) => `<option value="${v}"${v === set.update ? " selected" : ""}>${t}</option>`).join("")}</select>${I.down}</div></div>`
+            : `<div class="i-row"><label for="sw-cell">Tải nội dung mới bằng dữ liệu di động<small>Mặc định chỉ tải khi có Wi-Fi.</small></label>${sw("cell", set.cell).replace("<input", '<input id="sw-cell"')}</div>`}` : ""}
           <div class="i-row"><span>Bản ghi âm đã lưu<small class="rec-use">…</small></span><button class="i-del" data-act="rec-clear">Xóa hết</button></div></section>
         <section class="i-sec cred"><h2>Nguồn<small>출처</small></h2>
           <ul><li>Giọng đọc AI: CLOVA Dubbing</li>
@@ -659,6 +662,7 @@
     if (s.dataset.set === "remind") { const tm = $("[data-set=time]"); tm.disabled = !s.checked; if (NATIVE.setReminder) NATIVE.setReminder(s.checked, tm.value); }
     else if (s.dataset.set === "time") { if (NATIVE.setReminder) NATIVE.setReminder(true, s.value); }
     else if (s.dataset.set === "cell") { if (NATIVE.setCell) NATIVE.setCell(s.checked); }
+    else if (s.dataset.set === "update") { if (NATIVE.setUpdate) NATIVE.setUpdate(s.value); }
   });
   // the app answers here, e.g. when notifications were not allowed
   window.hanamNative = msg => { if (msg && msg.remind === false) { const sw = $("[data-set=remind]"); if (sw) { sw.checked = false; $("[data-set=time]").disabled = true; } } };
