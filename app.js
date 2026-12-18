@@ -61,7 +61,18 @@
   const wordsOf = p => p.sets.flat();
   const glyph = t => esc(t).replace(/^받침 /, "<small>받침</small>");
   const matches = q => s => [s.ko, s.sound, s.rom, s.read, s.tr].some(t => norm(t).includes(q));
-  const FEEDBACK = [{ k: "kakao", get app() { return t_("kakao"); }, url: "https://open.kakao.com/o/sGqDDP1i" }, { k: "zalo", app: "Zalo", url: "https://zaloapp.com/qr/p/i4j8rt47stfp?src=qr" }];
+  // every way to reach the maker, all under the name JongJong; the most used apps come first, Zalo first for Vietnamese
+  const CHANNELS = {
+    messenger: { app: "Messenger", url: "https://m.me/61597683183762" },
+    instagram: { app: "Instagram", url: "https://ig.me/m/ask.jongjong" },
+    telegram: { app: "Telegram", url: "https://t.me/ask_jongjong" },
+    line: { app: "LINE", url: "https://line.me/ti/p/~ask.jongjong" },
+    kakao: { get app() { return t_("kakao"); }, url: "https://open.kakao.com/o/sGqDDP1i" },
+    zalo: { app: "Zalo", url: "https://zaloapp.com/qr/p/i4j8rt47stfp?src=qr" },
+    email: { get app() { return t_("email"); }, url: "mailto:ask.jongjong@gmail.com" },
+  };
+  const ORDER = { en: "messenger instagram telegram line kakao zalo email", vi: "zalo messenger instagram telegram kakao line email" };
+  const feedback = () => (ORDER[T.code] || ORDER.en).split(" ").map(k => Object.assign({ k }, CHANNELS[k]));
   const STORE_URL = ""; // the Play store page: the Share button in settings shows once this is set
   const DONATE_URL = "https://buymeacoffee.com/haneum"; // the donation page: the Support button in settings shows once this is set
   const UPDATES = ["wifi", "cell", "off"]; // how the app (1.2 and later) fetches new content
@@ -477,13 +488,21 @@
   const askLink = k => `<a class="ask-l" href="#/ask">${I.chat}<span>${t_(k)}</span>${I.out}</a>`;
   function ask() {
     const about = [["wave", "ask_a1"], ["say", "ask_a2"], ["fan", "ask_a3"], ["home", "ask_a4"], ["cap", "ask_a5"], ["work", "ask_a6"]];
-    const tile = { kakao: svg(`<path d="M12 4c5 0 9 3.2 9 7.300s-4 7.3-9 7.300c-.7 0-1.3 0-2-.2L6 21l.8-3.600C4.5 16.1 3 13.9 3 11.3 3 7.2 7 4 12 4z"/>`), zalo: "Zalo" };
+    const tile = {
+      kakao: svg(`<path d="M12 4c5 0 9 3.2 9 7.300s-4 7.3-9 7.300c-.7 0-1.3 0-2-.2L6 21l.8-3.600C4.5 16.1 3 13.9 3 11.3 3 7.2 7 4 12 4z"/>`), zalo: "Zalo", line: "LINE",
+      messenger: svg(`<path d="M12 3.500c-4.800 0-8.500 3.500-8.500 8.100 0 2.500 1.100 4.600 2.900 6.100V21l2.900-1.600c.9.3 1.800.4 2.700.4 4.800 0 8.500-3.500 8.500-8.100S16.800 3.500 12 3.500z"/><path class="cut" d="M7 14l3.500-3.700 2 2L17 9.500l-3.500 3.700-2-2z"/>`),
+      instagram: svg(`<rect x="4" y="4" width="16" height="16" rx="4.500"/><circle cx="12" cy="12" r="3.700"/><circle class="dot" cx="16.800" cy="7.200" r=".6"/>`),
+      telegram: svg(`<path d="M20.500 4.500L3.500 11.200l5.300 1.900 2 6.100 3-3.300 4.600 3.400z"/><path d="M8.800 13.100l9.200-6.300-7.200 7.700"/>`),
+      email: svg(`<rect x="3.500" y="6" width="17" height="12.500" rx="2"/><path d="M4 7l8 6 8-6"/>`),
+    };
+    const FEEDBACK = feedback();
     app.innerHTML = `<section class="p-head"><h1>${t_("ask")}</h1></section>
       <section class="ask-me"><img src="${$("link[data-maker]").getAttribute("href")}" alt=""><div><h2>${t_("ask_hi")}</h2><p>${t_("ask_me")}</p></div></section>
       <p class="ask-n">${I.trans}${t_("ask_lang")}</p>
       <h2>${t_("ask_about")}</h2><ul class="ask-t">${about.map(([ic, k]) => `<li>${I[ic]}${t_(k)}</li>`).join("")}</ul>
       <h2>${t_("ask_start")}</h2><p class="ask-p">${t_("ask_choose")}</p>
       <div class="box ask-b">${FEEDBACK.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener"><span class="app ${x.k}">${tile[x.k]}</span><b>${esc(x.app)}</b>${I.out}</a>`).join("")}</div>
+      <p class="ask-n">${I.info}${t_("ask_minor")}</p>
       <p class="ask-n">${I.share}${t_("ask_send")}</p>
       <p class="ask-n">${I.clock}${t_("ask_wait")}</p>`;
   }
@@ -545,7 +564,7 @@
       [I.cards, "q_review", [["ghost", I.cards, t_("q_review"), t_("g4a", { n: 5, b: t_("j_not") })], ["ghost", I.eyeOff, t_("g4b_t"), t_("g4b")]], null, reviewSet().length ? "#/review" : sent, open("q_review")],
       [I.mark, "g5", [["ghost", I.mark, t_("save"), t_("g5a")], ["ghost", I.list, t_("nav_saved"), t_("g5b", { a: t_("saved_sentences"), b: t_("saved_recordings") })], ["ghost", I.mic, t_("s_recordings"), t_("g5c", { mb: mb(REC_BYTES) })]], null, "#/saved", open("nav_saved")],
       [I.chart, "g6", [["ghost", I.check, t_("goal"), t_("g6a", { n: GOAL, h: t_("nav_home") })], ["ghost", I.chart, t_("nav_learning"), t_("g6b")], NATIVE && ["ghost", I.bell, t_("s_remind"), t_("g6c", { s: t_("settings") })]], null, "#/learning", open("nav_learning")],
-      [I.chat, "ask", [["ghost", I.chat, t_("ask_start"), t_("g7a", { apps: FEEDBACK.map(x => esc(x.app)).join(" · ") })], ["ghost", I.share, t_("share"), t_("g7b")], ["ghost", I.clock, t_("g7c_t"), t_("g7c")]], null, "#/ask", open("ask")],
+      [I.chat, "ask", [["ghost", I.chat, t_("ask_start"), t_("g7a", { apps: feedback().map(x => esc(x.app)).join(" · ") })], ["ghost", I.share, t_("share"), t_("g7b")], ["ghost", I.clock, t_("g7c_t"), t_("g7c")]], null, "#/ask", open("ask")],
       [I.aa, "g8", [["ghost", I.gear, t_("settings"), t_("g8a")], ["ghost", I.trans, t_("s_show_tr"), t_("g8b")], T.read && ["ghost", I.speaker, t_("s_show_read"), t_("g8r")], ["ghost", I.aa, t_("s_show_rom"), t_("g8c")],
           ["ghost", I.speaker, t_("s_audio"), t_("g8d")], ["ghost", I.share, t_("exp"), t_("g8e")]], null, "#/settings", open("settings")],
     ];

@@ -135,6 +135,8 @@ window.LANG={
 "ask_send":"To send a recording, tap Share after you record a sentence.",
 "ask_wait":"I reply when I can, so it may take a little time.",
 "kakao":"KakaoTalk Open Chat",
+"email":"Email",
+"ask_minor":"Under 18? Please message with a parent or guardian.",
 "priv_1":"There is no account. Your recordings, saved sentences and practice record are kept only on this phone.",
 "priv_2":"A recording leaves the phone only when you share it.",
 "cred_voice":"Voice: CLOVA Dubbing (AI)",

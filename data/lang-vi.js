@@ -135,6 +135,8 @@ window.LANG={
 "ask_send":"Để gửi bản ghi âm, nhấn Chia sẻ sau khi ghi âm một câu.",
 "ask_wait":"Tôi trả lời khi có thời gian nên có thể hơi lâu một chút.",
 "kakao":"KakaoTalk Open Chat",
+"email":"Email",
+"ask_minor":"Dưới 18 tuổi? Hãy nhắn tin cùng bố mẹ hoặc người giám hộ.",
 "priv_1":"Không cần tài khoản. Bản ghi âm, câu đã lưu và tiến độ luyện tập chỉ nằm trên máy của bạn.",
 "priv_2":"Bản ghi âm chỉ rời khỏi máy khi bạn chia sẻ.",
 "cred_voice":"Giọng đọc AI: CLOVA Dubbing",

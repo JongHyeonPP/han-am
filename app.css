@@ -459,6 +459,17 @@ ol.ab-l{list-style:decimal}
 .ask-b .kakao{background:#FEE500;color:#3A1D1D}
 .ask-b .zalo{background:#0068FF;color:#fff}
 .ask-b .kakao svg{width:26px;height:26px;fill:currentColor;stroke:none}
+.ask-b .messenger{background:linear-gradient(45deg,#0A7CFF,#A033FF 60%,#FF5C87);color:#fff}
+.ask-b .messenger svg{width:26px;height:26px;fill:currentColor;stroke:none}
+.ask-b .messenger .cut{fill:#7A4BFF}
+.ask-b .instagram{background:radial-gradient(circle at 30% 107%,#FDF497 0,#FD5949 45%,#D6249F 60%,#285AEB 90%);color:#fff}
+.ask-b .instagram svg{width:26px;height:26px;stroke-width:2}
+.ask-b .instagram .dot{fill:currentColor}
+.ask-b .telegram{background:#2AABEE;color:#fff}
+.ask-b .telegram svg{width:24px;height:24px;stroke-width:1.6;stroke-linejoin:round}
+.ask-b .line{background:#06C755;color:#fff;font-size:12px;font-weight:700}
+.ask-b .email{background:var(--line,#e5e1d8);color:var(--ink,#222)}
+.ask-b .email svg{width:24px;height:24px}
 .ask-b a>svg:last-child{width:22px;height:22px;margin:0;color:var(--soft)}
 .ask-n+.ask-n{margin-top:10px}
 
