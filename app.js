@@ -62,6 +62,8 @@
   const glyph = t => esc(t).replace(/^받침 /, "<small>받침</small>");
   const matches = q => s => [s.ko, s.sound, s.rom, s.read, s.tr].some(t => norm(t).includes(q));
   const FEEDBACK = [{ k: "kakao", get app() { return t_("kakao"); }, url: "https://open.kakao.com/o/sGqDDP1i" }, { k: "zalo", app: "Zalo", url: "https://zaloapp.com/qr/p/i4j8rt47stfp?src=qr" }];
+  const STORE_URL = ""; // the Play store page: the Share button in settings shows once this is set
+  const DONATE_URL = ""; // the donation page: the Support button in settings shows once this is set
   const UPDATES = ["wifi", "cell", "off"]; // how the app (1.2 and later) fetches new content
 
   const setShow = (k, on) => { show[k] = on; ls.set("show." + k, on ? "1" : "0"); };
@@ -129,6 +131,7 @@
     trans: svg(`<path d="M2.5 5.500h10M7.5 3v2.500M10.5 5.500c-1 4-4 6.5-7.5 8M4.8 8.500c1.5 2.5 3.5 4 5.7 5M12 21l4.7-11 4.8 11M13.7 17.500h6"/>`),
     bell: svg(`<path d="M5 17.500c1.5-1.5 1.7-3.5 1.7-6.500a5.3 5.3 0 0 1 10.6 0c0 3 .2 5 1.7 6.500zM10 20.500h4M12 3.500v2"/>`),
     dl: svg(`<path d="M12 3.500V15M8 11.200l4 4 4-4M3.5 15v5.500h17V15"/>`),
+    heart: svg(`<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.300a4.3 4.3 0 0 1 7.5 2.500C19.5 15.4 12 20 12 20z"/>`),
     info: svg(`<circle cx="12" cy="12" r="9"/><path d="M12 11v5.6"/><circle class="dot" cx="12" cy="7.7" r=".5"/>`),
     shield: svg(`<path d="M12 2.800l7.5 2.700v6c0 4.7-3.2 8-7.5 9.8-4.3-1.8-7.5-5.1-7.5-9.800v-6z"/>`),
     doc: svg(`<path d="M6 3h8.500L19 7.500V21H6zM14.5 3v4.500H19M9.2 12.500h6.500M9.2 16.500h6.5"/>`),
@@ -470,7 +473,7 @@
   }
   const sayAudio = new Audio(); // the small play buttons in lists
 
-  /* ---------- ask a Korean: the maker of the app, a main tab, also linked from settings, a tip, and a recording ---------- */
+  /* ---------- ask a Korean: the maker of the app, a main tab, also linked from a tip and a recording ---------- */
   const askLink = k => `<a class="ask-l" href="#/ask">${I.chat}<span>${t_(k)}</span>${I.out}</a>`;
   function ask() {
     const about = [["wave", "ask_a1"], ["say", "ask_a2"], ["fan", "ask_a3"], ["home", "ask_a4"], ["cap", "ask_a5"], ["work", "ask_a6"]];
@@ -521,13 +524,25 @@
   const appSet = () => { try { return NATIVE && NATIVE.settings ? JSON.parse(NATIVE.settings()) : {}; } catch { return {}; } };
   let useNow = "…"; // the last known use, shown until it is measured again
   const useText = async () => { const u = await recs.usage(), el = $(".rec-use"); useNow = `${mb(u)} / ${mb(REC_BYTES)}`; if (el) el.textContent = useNow; };
+  const canShareText = () => NATIVE ? !!NATIVE.shareText : !!navigator.share; // the app shares plain text from 1.5 on
+  function shareApp() {
+    const text = t_("share_app_text");
+    if (NATIVE && NATIVE.shareText) { NATIVE.shareText(`${text}\n${STORE_URL}`); return; }
+    navigator.share({ text, url: STORE_URL }).catch(() => {});
+  }
   function settings(page) {
     const set = appSet(), canImport = !NATIVE || !!NATIVE.saveFile; // the app picks files from 1.4 on
     const link = (href, ic, text, val = "") => `<a href="${href}">${ic}<b>${text}</b><em${val ? ' class="rec-use"' : ""}>${val}</em>${I.fwd}</a>`;
     const tog = (k, on, ic, text) => `<label>${ic}<b>${text}</b><input type="checkbox" role="switch" class="sw" data-set="${k}"${on ? " checked" : ""}></label>`;
     const sub = (title, html) => { app.innerHTML = `${subTop("#/settings", title)}<div class="s-page">${html}</div>`; };
     if (page === "recordings") { sub(t_("s_recordings"), `<p class="big rec-use">${useNow}</p><p>${t_("s_rec_note")}</p><a class="btn line" href="#/saved/rec">${t_("saved_recordings")}</a><button class="txt" data-clear>${t_("s_rec_clear")}</button>`); useText(); return; }
-    if (page === "about") { sub(t_("s_about_app"), `<p>${t_("about_1")}</p>`); return; }
+    if (page === "about") {
+      const inside = [t_("about_n1", { s: C.sentences.length, c: C.cats.length, g: C.groups.length }), t_("about_n2", { n: PAIRS.length }), LANGS.map(l => l.name).join(" · ")];
+      sub(t_("s_about_app"), `<p>${t_("about_1")}</p><p class="ab-k">${t_("about_free")}</p><p>${t_("about_why")}</p>
+        <h2>${t_("about_in")}</h2><ul class="ab-l">${inside.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+        <h2>${t_("about_how")}</h2><ol class="ab-l">${["about_h1", "about_h2", "about_h3"].map(k => `<li>${t_(k)}</li>`).join("")}</ol>`);
+      return;
+    }
     if (page === "privacy") { sub(t_("s_privacy"), `<p>${t_("priv_1")}</p><p>${t_("priv_2")}</p>`); return; }
     if (page === "credits") { sub(t_("s_credits"), ["cred_voice", "cred_art", "cred_font"].map(k => `<p>${t_(k)}</p>`).join("")); return; }
     app.innerHTML = `${subTop("#/", t_("settings"))}<div class="set">
@@ -539,7 +554,7 @@
         ${NATIVE && set.update ? `<div class="it dl">${I.dl}<b>${t_("s_downloads")}</b>${sel('data-set="update"', UPDATES.map(v => [v, t_("up_" + v)]), set.update, t_("s_downloads"))}</div>` : ""}
         <button data-exp>${I.share}<b>${t_("exp")}</b>${I.fwd}</button>${canImport ? `<button data-imp>${I.doc}<b>${t_("imp")}</b>${I.fwd}</button>` : ""}</div>
       ${canImport ? `<input type="file" accept=".json,application/json" data-impf hidden>` : ""}
-      <h2>${t_("s_about")}</h2><div class="box">${link("#/settings/about", I.info, t_("s_about_app"))}${link("#/ask", I.chat, t_("ask"))}${link("#/settings/privacy", I.shield, t_("s_privacy"))}${link("#/settings/credits", I.doc, t_("s_credits"))}</div>
+      <h2>${t_("s_about")}</h2><div class="box">${link("#/settings/about", I.info, t_("s_about_app"))}${STORE_URL && canShareText() ? `<button data-shareapp>${I.share}<b>${t_("s_share")}</b>${I.fwd}</button>` : ""}${DONATE_URL ? `<a href="${esc(DONATE_URL)}" target="_blank" rel="noopener">${I.heart}<b>${t_("s_support")}</b>${I.out}</a>` : ""}${link("#/settings/privacy", I.shield, t_("s_privacy"))}${link("#/settings/credits", I.doc, t_("s_credits"))}</div>
       ${NATIVE && set.version ? `<p class="ver">${BRAND} ${esc(set.version)}</p>` : ""}</div>`;
     useText();
   }
@@ -935,6 +950,7 @@
       closeSheet(() => { if (v === "home") { location.hash = "#/"; return; } const n = nextUp(C.sentences.find(s => s.id === +v)); if (view && view.items.includes(n)) select(n.id); else location.hash = `#/c/${n.cat}/${n.id}`; });
       return;
     }
+    if (on("[data-shareapp]")) { shareApp(); return; }
     if (on("[data-clear]")) { askOk(t_("s_rec_ask"), t_("delete"), () => recs.clear().then(useText)); return; }
     const rk = on("[data-rec]"); if (rk) { recs.all().then(l => { const r = l.find(x => x.k === +rk.dataset.rec); if (!r) return; URL.revokeObjectURL(sayAudio.src); sayAudio.src = URL.createObjectURL(r.blob); sayAudio.playbackRate = 1; sayAudio.play().catch(() => {}); }); return; }
     const say = on("[data-say]"); if (say) { if (view) { stopAll(); stopMine(); } sayAudio.src = src(pid(say.dataset.say), file()); sayAudio.defaultPlaybackRate = sayAudio.playbackRate = pr(); sayAudio.play().catch(() => {}); return; }
