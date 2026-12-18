@@ -29,15 +29,25 @@
   if (!ls.get("lang") && (ls.get("done") || ls.get("fav"))) ls.set("lang", "vi");
   const lang = pickLang();
   if (!ls.get("lang") && !qs.get("lang")) ls.set("lang", lang.code); // from now on a practice record no longer means "from before"
-  await new Promise((res, rej) => { const t = document.createElement("script"); t.src = lang.src; t.onload = res; t.onerror = rej; document.head.append(t); });
-  const C = window.CONTENT, T = window.LANG, BRAND = T.ui.brand;
+  // a language file sets window.LANG; each is fetched once, so switching back and forth stays in the page
+  const langs = {};
+  const loadLang = l => langs[l.code] ? Promise.resolve(langs[l.code]) : new Promise((res, rej) => { const t = document.createElement("script"); t.src = l.src; t.onload = () => res(langs[l.code] = window.LANG); t.onerror = rej; document.head.append(t); });
+  const C = window.CONTENT;
+  let T = await loadLang(lang), BRAND;
   const t_ = (k, v = {}) => (T.ui[k] || k).replace(/\{(\w+)\}/g, (m, n) => n in v ? v[n] : n === "brand" ? BRAND : m);
-  document.documentElement.lang = T.code;
-  document.title = `${BRAND} · ${t_("doc_title")}`;
-  for (const x of C.sentences) { const [tr, tip, read] = T.s[x.id]; x.tr = tr; x.tip = tip; x.read = read || ""; }
-  for (const p of C.pairs) { [p.tr, p.tip] = T.pairs[p.id]; for (const w of p.sets.flat()) { const [tr, , read] = T.w[w.id]; w.tr = tr; w.read = read || ""; } }
-  for (const g of C.groups) g.tr = T.groups[g.id];
-  for (const c of C.cats) c.tr = T.cats[c.id];
+  // what is shown with a sentence; the native reading exists only where it was checked by hand
+  const show = {};
+  function useLang(L) { // everything in the learner's language: the page's strings, and the translations on the Korean content
+    T = L; BRAND = T.ui.brand;
+    document.documentElement.lang = T.code;
+    document.title = `${BRAND} · ${t_("doc_title")}`;
+    for (const x of C.sentences) { const [tr, tip, read] = T.s[x.id]; x.tr = tr; x.tip = tip; x.read = read || ""; }
+    for (const p of C.pairs) { [p.tr, p.tip] = T.pairs[p.id]; for (const w of p.sets.flat()) { const [tr, , read] = T.w[w.id]; w.tr = tr; w.read = read || ""; } }
+    for (const g of C.groups) g.tr = T.groups[g.id];
+    for (const c of C.cats) c.tr = T.cats[c.id];
+    Object.assign(show, { tr: ls.get("show.tr") !== "0", rom: ls.get("show.rom") ? ls.get("show.rom") === "1" : !T.read, read: T.read && ls.get("show.read") !== "0" });
+  }
+  useLang(T);
 
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const byCat = id => C.sentences.filter(s => s.cat === id);
@@ -51,11 +61,9 @@
   const wordsOf = p => p.sets.flat();
   const glyph = t => esc(t).replace(/^받침 /, "<small>받침</small>");
   const matches = q => s => [s.ko, s.sound, s.rom, s.read, s.tr].some(t => norm(t).includes(q));
-  const FEEDBACK = [{ k: "kakao", app: t_("kakao"), url: "https://open.kakao.com/o/sGqDDP1i" }, { k: "zalo", app: "Zalo", url: "https://zaloapp.com/qr/p/i4j8rt47stfp?src=qr" }];
+  const FEEDBACK = [{ k: "kakao", get app() { return t_("kakao"); }, url: "https://open.kakao.com/o/sGqDDP1i" }, { k: "zalo", app: "Zalo", url: "https://zaloapp.com/qr/p/i4j8rt47stfp?src=qr" }];
   const UPDATES = ["wifi", "cell", "off"]; // how the app (1.2 and later) fetches new content
 
-  // what is shown with a sentence; the native reading exists only where it was checked by hand
-  const show = { tr: ls.get("show.tr") !== "0", rom: ls.get("show.rom") ? ls.get("show.rom") === "1" : !T.read, read: T.read && ls.get("show.read") !== "0" };
   const setShow = (k, on) => { show[k] = on; ls.set("show." + k, on ? "1" : "0"); };
 
   /* ---------- practice record: which sentences on which day ---------- */
@@ -294,15 +302,16 @@
   function study(o) {
     const first = o.items.find(s => s.id === o.sel) || o.items.find(s => !store.get("done").includes(s.id)) || o.items[0];
     // hints hidden: as last chosen, or hidden from the start in review; guide: the first sentence of a new learner, with its three steps
-    view = { ...o, p: 0, hide: o.hide ?? !!opt.hide, guide: o.guide && o.guide === first.id ? first.id : null, step: 1 };
+    view = { ...o, p: 0, hide: o.hide ?? !!opt.hide, guide: o.guide && o.guide === first.id ? first.id : null, step: 1, ...(relang && relang.view || {}) };
     app.innerHTML = `<div class="s-top st"><a class="ib" href="${o.back}" data-back="1" aria-label="${t_("back")}">${I.back}</a><h1>${o.title}</h1>
         <button class="ib" data-act="hide" aria-label="${t_("hide_hints")}" aria-pressed="${view.hide}">${view.hide ? I.eyeOff : I.eye}</button><button class="ib" data-list aria-label="${t_(o.words ? "list_w" : "list")}">${I.list}</button>${o.words ? "" : `<button class="ib mark" data-act="fav" aria-label="${t_("save")}">${I.mark}</button>`}</div>${o.top || ""}
-      ${view.guide ? `<ol class="steps">${[1, 2, 3].map(n => `<li${n === 1 ? ' class="on" aria-current="step"' : ""}>${n} ${t_("step_" + n)}</li>`).join("")}</ol>` : ""}
+      ${view.guide ? `<ol class="steps">${[1, 2, 3].map(n => `<li${n === view.step ? ' class="on" aria-current="step"' : n < view.step ? ' class="ok"' : ""}>${n} ${t_("step_" + n)}</li>`).join("")}</ol>` : ""}
       <section class="detail"></section>
       <div class="dock"></div>`;
     select(first.id);
   }
   function select(id, keepRun) {
+    if (relang) { view.sel = id; renderDetail(); renderRec(); return; } // a language switch: the same sentence, its recordings and its place
     if (!keepRun) contStop();
     stopAll(); stopRec(); stopMine();
     view.sel = id; view.p = 0; view.judge = null; takes = []; picked = null;
@@ -404,6 +413,7 @@
         <div class="q-top"><button class="play" data-q="play" aria-label="${t_("play")}"><span class="ic">${I.play}</span></button>${rateSel("data-qrate")}</div>
         <div class="q-ch"></div><p class="q-res" aria-live="polite"></p>
         <div class="q-nav"><span class="q-score"></span><button class="btn q-next" data-q="next">${t_("q_next")}${I.fwd}</button></div></section>`;
+    if (relang && relang.quiz && relang.quiz.p === p) { quiz = relang.quiz; qDraw(); return; }
     // the sets missed in the last round come first
     const missed = (qMem("qmiss")[p.id] || []).filter(i => i < p.sets.length), rest = p.sets.map((_, i) => i).filter(i => !missed.includes(i));
     quiz = { p, order: [...shuffle(missed), ...shuffle(rest)], k: -1, right: 0, n: 0, set: null, word: null, got: null, miss: [] };
@@ -415,11 +425,23 @@
     const p = quiz.p, miss = qMem("qmiss"), res = qMem("qres");
     miss[p.id] = [...new Set(quiz.miss.map(m => m.si))]; ls.set("qmiss", JSON.stringify(miss));
     res[p.id] = [...(res[p.id] || []), [day(), quiz.right, ROUND]].slice(-20); ls.set("qres", JSON.stringify(res));
-    const to = (quiz.miss[0] ? quiz.miss[0].word : wordsOf(p)[0]).id;
+    quiz.done = true; qDraw(); window.scrollTo(0, 0);
+  }
+  function qResult() {
+    const p = quiz.p, to = (quiz.miss[0] ? quiz.miss[0].word : wordsOf(p)[0]).id;
     $(".quiz").innerHTML = `<p class="q-gl" lang="ko">${glyph(p.title)}</p><h2>${t_("q_score", { a: quiz.right, b: ROUND })}</h2>
       ${quiz.miss.length ? `<h3 class="q-mh">${t_("q_missed")}</h3><ul class="rows q-miss">${quiz.miss.map((m, k) => `<li><button class="row" data-qm="${k}" aria-label="${t_("play")}: ${esc(m.word.ko)}, ${esc(m.chose.ko)}"><span class="r-t"><span class="ko" lang="ko"><b>${esc(m.word.ko)}</b><s>${esc(m.chose.ko)}</s></span><span class="tr">${esc(m.word.tr)}</span></span>${I.speaker}</button></li>`).join("")}</ul>` : ""}
       <div class="q-end"><a class="btn line" href="#/am/${p.id}/${to}">${t_("listen_repeat")}</a><button class="btn" data-q="again">${t_("q_again")}</button></div>`;
-    window.scrollTo(0, 0);
+  }
+  function qDraw() { // the word on screen, answered or not, or the round's result
+    if (quiz.done) return qResult();
+    const i = quiz.got, ok = i !== null && quiz.set[i] === quiz.word;
+    $(".q-ch").innerHTML = quiz.set.map((w, k) => `<button data-qpick="${k}"${i === null ? "" : ` class="${w === quiz.word ? "right" : k === i ? "wrong" : ""}" aria-label="${t_("play")}: ${esc(w.ko)}"`}><span class="ko" lang="ko">${esc(w.ko)}</span>${show.read && w.read ? `<span class="rd">${esc(w.read)}</span>` : show.rom ? `<span class="rd">${esc(w.rom)}</span>` : ""}<span class="tr">${esc(w.tr)}</span>${i === null ? "" : `<i class="q-say">${I.speaker}</i>`}</button>`).join("");
+    $(".q-ch").classList.toggle("answered", i !== null);
+    $(".q-res").innerHTML = i === null ? "" : ok ? t_("q_right") : t_("q_wrong", { w: `<b lang="ko">${esc(quiz.word.ko)}</b>` });
+    $(".q-res").className = "q-res" + (i === null ? "" : ok ? " ok" : " no");
+    $(".q-next").innerHTML = t_(i !== null && quiz.n >= ROUND ? "next" : "q_next") + I.fwd; // the last word of the round leads to the result
+    $(".q-next").hidden = i === null; quizScore();
   }
   function qSay(id) { qAudio.src = src(id, file()); qAudio.defaultPlaybackRate = qAudio.playbackRate = pr(); return qAudio.play().catch(() => {}); }
   function qPair(m) { // the right word, a short pause, the one chosen
@@ -438,19 +460,13 @@
     quiz.k++; if (quiz.k && quiz.k % quiz.order.length === 0) shuffle(quiz.order);
     quiz.set = quiz.p.sets[quiz.order[quiz.k % quiz.order.length]];
     quiz.word = quiz.set[Math.floor(Math.random() * quiz.set.length)]; quiz.got = null;
-    $(".q-ch").innerHTML = quiz.set.map((w, i) => `<button data-qpick="${i}"><span class="ko" lang="ko">${esc(w.ko)}</span>${show.read && w.read ? `<span class="rd">${esc(w.read)}</span>` : show.rom ? `<span class="rd">${esc(w.rom)}</span>` : ""}<span class="tr">${esc(w.tr)}</span></button>`).join("");
-    $(".q-ch").classList.remove("answered"); $(".q-res").textContent = ""; $(".q-next").hidden = true; quizScore();
-    if (say) quizSay();
+    qDraw(); if (say) quizSay();
   }
   function quizScore() { $(".q-score").textContent = quiz.n ? t_("q_score", { a: quiz.right, b: quiz.n }) : ""; }
   function quizPick(i) {
     if (quiz.got !== null) { quiz.seq = null; qSay(quiz.set[i].id); return; } // answered: hear each word to compare
     const w = quiz.set[i], ok = w === quiz.word; quiz.got = i; quiz.n++; if (ok) quiz.right++; else quiz.miss.push({ si: quiz.order[quiz.k % quiz.order.length], word: quiz.word, chose: w });
-    if (quiz.n >= ROUND) $(".q-next").innerHTML = t_("next") + I.fwd; // the last word of the round leads to the result
-    $(".q-ch").classList.add("answered");
-    document.querySelectorAll(".q-ch button").forEach((b, k) => { b.setAttribute("aria-label", `${t_("play")}: ${quiz.set[k].ko}`); b.insertAdjacentHTML("beforeend", `<i class="q-say">${I.speaker}</i>`); if (quiz.set[k] === quiz.word) b.classList.add("right"); else if (k === i) b.classList.add("wrong"); });
-    $(".q-res").innerHTML = ok ? t_("q_right") : t_("q_wrong", { w: `<b lang="ko">${esc(quiz.word.ko)}</b>` });
-    $(".q-res").className = "q-res " + (ok ? "ok" : "no"); $(".q-next").hidden = false; quizScore();
+    qDraw();
   }
   const sayAudio = new Audio(); // the small play buttons in lists
 
@@ -503,13 +519,14 @@
   /* ---------- settings ---------- */
   const mb = n => n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toLocaleString(T.code, { maximumFractionDigits: 1 }) + " MB";
   const appSet = () => { try { return NATIVE && NATIVE.settings ? JSON.parse(NATIVE.settings()) : {}; } catch { return {}; } };
-  const useText = async () => { const u = await recs.usage(), el = $(".rec-use"); if (el) el.textContent = `${mb(u)} / ${mb(REC_BYTES)}`; };
+  let useNow = "…"; // the last known use, shown until it is measured again
+  const useText = async () => { const u = await recs.usage(), el = $(".rec-use"); useNow = `${mb(u)} / ${mb(REC_BYTES)}`; if (el) el.textContent = useNow; };
   function settings(page) {
     const set = appSet(), canImport = !NATIVE || !!NATIVE.saveFile; // the app picks files from 1.4 on
     const link = (href, ic, text, val = "") => `<a href="${href}">${ic}<b>${text}</b><em${val ? ' class="rec-use"' : ""}>${val}</em>${I.fwd}</a>`;
     const tog = (k, on, ic, text) => `<label>${ic}<b>${text}</b><input type="checkbox" role="switch" class="sw" data-set="${k}"${on ? " checked" : ""}></label>`;
     const sub = (title, html) => { app.innerHTML = `${subTop("#/settings", title)}<div class="s-page">${html}</div>`; };
-    if (page === "recordings") { sub(t_("s_recordings"), `<p class="big rec-use">…</p><p>${t_("s_rec_note")}</p><a class="btn line" href="#/saved/rec">${t_("saved_recordings")}</a><button class="txt" data-clear>${t_("s_rec_clear")}</button>`); useText(); return; }
+    if (page === "recordings") { sub(t_("s_recordings"), `<p class="big rec-use">${useNow}</p><p>${t_("s_rec_note")}</p><a class="btn line" href="#/saved/rec">${t_("saved_recordings")}</a><button class="txt" data-clear>${t_("s_rec_clear")}</button>`); useText(); return; }
     if (page === "about") { sub(t_("s_about_app"), `<p>${t_("about_1")}</p>`); return; }
     if (page === "privacy") { sub(t_("s_privacy"), `<p>${t_("priv_1")}</p><p>${t_("priv_2")}</p>`); return; }
     if (page === "credits") { sub(t_("s_credits"), ["cred_voice", "cred_art", "cred_font"].map(k => `<p>${t_(k)}</p>`).join("")); return; }
@@ -518,7 +535,7 @@
         ${tog("tr", show.tr, I.trans, t_("s_show_tr"))}${T.read ? tog("read", show.read, I.speaker, t_("s_show_read")) : ""}${tog("rom", show.rom, I.aa, t_("s_show_rom"))}</div>
       <h2>${t_("s_practice")}</h2><div class="box"><div class="it">${I.speaker}<b>${t_("s_audio")}</b>${rateSel("data-srate")}</div>
         ${NATIVE ? `${tog("remind", set.remind, I.bell, t_("s_remind"))}<div class="it sub"${set.remind ? "" : " hidden"}><b>${t_("s_remind_time")}</b><input type="time" data-set="time" value="${esc(set.time || "20:00")}" hidden><button type="button" class="dd-b" data-time aria-haspopup="dialog" aria-label="${t_("s_remind_time")}"><span>${esc(set.time || "20:00")}</span>${I.down}</button></div>` : ""}</div>
-      <h2>${t_("s_storage")}</h2><div class="box">${link("#/settings/recordings", I.mic, t_("s_recordings"), "…")}
+      <h2>${t_("s_storage")}</h2><div class="box">${link("#/settings/recordings", I.mic, t_("s_recordings"), useNow)}
         ${NATIVE && set.update ? `<div class="it dl">${I.dl}<b>${t_("s_downloads")}</b>${sel('data-set="update"', UPDATES.map(v => [v, t_("up_" + v)]), set.update, t_("s_downloads"))}</div>` : ""}
         <button data-exp>${I.share}<b>${t_("exp")}</b>${I.fwd}</button>${canImport ? `<button data-imp>${I.doc}<b>${t_("imp")}</b>${I.fwd}</button>` : ""}</div>
       ${canImport ? `<input type="file" accept=".json,application/json" data-impf hidden>` : ""}
@@ -528,8 +545,9 @@
   }
 
   /* ---------- header, bottom menu, sheets ---------- */
-  $(".top").innerHTML = `<a class="logo" href="#/"><img src="${$("link[data-logo]").getAttribute("href")}" alt=""><b>${BRAND}</b></a><a class="ib" href="#/search" aria-label="${t_("search")}">${I.search}</a><i></i><button class="lang" data-langs aria-label="${t_("language")}: ${T.name}">${I.globe}<span>${T.code.toUpperCase()}</span>${I.down}</button><i></i><a class="ib" href="#/settings" aria-label="${t_("settings")}">${I.gear}</a>`;
-  $(".nav").innerHTML = [["", I.home, "home"], ["practice", I.book, "practice"], ["saved", I.mark, "saved"], ["learning", I.chart, "learning"], ["ask", I.chat, "ask"]].map(([h, ic, k]) => `<a href="#/${h}" data-nav="${k}">${ic}<span>${t_(k === "ask" ? k : "nav_" + k)}</span></a>`).join("");
+  const topHtml = () => `<a class="logo" href="#/"><img src="${$("link[data-logo]").getAttribute("href")}" alt=""><b>${BRAND}</b></a><a class="ib" href="#/search" aria-label="${t_("search")}">${I.search}</a><i></i><button class="lang" data-langs aria-label="${t_("language")}: ${T.name}">${I.globe}<span>${T.code.toUpperCase()}</span>${I.down}</button><i></i><a class="ib" href="#/settings" aria-label="${t_("settings")}">${I.gear}</a>`;
+  const navHtml = () => [["", I.home, "home"], ["practice", I.book, "practice"], ["saved", I.mark, "saved"], ["learning", I.chart, "learning"], ["ask", I.chat, "ask"]].map(([h, ic, k]) => `<a href="#/${h}" data-nav="${k}">${ic}<span>${t_(k === "ask" ? k : "nav_" + k)}</span></a>`).join("");
+  $(".top").innerHTML = topHtml(); $(".nav").innerHTML = navHtml();
   let box = null, after = null; // the open sheet; the phone's back button closes it first
   function sheet(title, html) {
     box = document.createElement("dialog"); box.className = "sheet"; box.setAttribute("aria-label", title);
@@ -578,6 +596,11 @@
       ls.set("guided", "1"); const f = byCat(C.cats[0].id)[0]; guideId = f.id; location.replace(`#/c/${f.cat}/${f.id}`); return;
     }
     if (trail[trail.length - 2] === h) trail.pop(); else if (trail[trail.length - 1] !== h) trail.push(h);
+    draw(h);
+    window.scrollTo(0, 0);
+    if (view) paint();
+  }
+  function draw(h) { // the page for this address
     const [, a, b, c] = h.slice(1).split("/"), favs = a === "fav" ? store.get("fav").slice().reverse().map(id => C.sentences.find(s => s.id === id)).filter(Boolean) : [];
     view = null; let nav = "home", bare = true;
     if (a === "c" && C.cats.some(x => x.id === b)) { const k = C.cats.find(x => x.id === b); study({ title: esc(k.tr), items: byCat(b), base: `#/c/${b}`, back: `#/g/${k.group}`, sel: +c, cat: b, guide: guideId }); guideId = null; }
@@ -598,8 +621,34 @@
     }
     document.body.className = `v-${a || "home"}${bare ? " bare" : ""}${view && !view.mini ? " v-study" : ""}`;
     document.querySelectorAll("[data-nav]").forEach(el => { const on = el.dataset.nav === nav; el.classList.toggle("on", on); on ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current"); });
-    window.scrollTo(0, 0);
-    if (view) paint();
+  }
+
+  /* ---------- another language without reloading: the page is drawn again off screen, and only what differs changes on screen ---------- */
+  let relang = null; // while switching: the state the new drawing keeps (the sentence on screen, the quiz)
+  function morph(a, b) { // make a look like b, keeping a's nodes where they match (pictures, drawn waveforms, playing state)
+    if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) { a.replaceWith(b); return; }
+    if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
+    if (a.nodeName === "CANVAS") return;
+    for (const at of [...a.attributes]) if (!b.hasAttribute(at.name)) a.removeAttribute(at.name);
+    for (const at of b.attributes) if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
+    if (a.nodeName === "INPUT" && (a.type === "checkbox" || a.type === "radio")) a.checked = b.checked;
+    morphKids(a, [...b.childNodes]);
+  }
+  function morphKids(a, kids) { const old = [...a.childNodes]; kids.forEach((k, i) => old[i] ? morph(old[i], k) : a.append(k)); for (let i = kids.length; i < old.length; i++) old[i].remove(); }
+  const nodes = html => { const t = document.createElement("template"); t.innerHTML = html; return [...t.content.childNodes]; };
+  async function switchLang(code) {
+    const l = LANGS.find(x => x.code === code); if (!l) return;
+    let L; try { L = await loadLang(l); } catch { return; }
+    ls.set("lang", code); useLang(L);
+    const y = window.scrollY, old = [...app.childNodes];
+    relang = { quiz, view: view && !view.mini ? { p: view.p, judge: view.judge, hide: view.hide, guide: view.guide, step: view.step } : null };
+    try {
+      morphKids($(".top"), nodes(topHtml())); morphKids($(".nav"), nodes(navHtml()));
+      draw(location.hash.length > 1 ? location.hash : "#/");
+      const fresh = [...app.childNodes]; app.replaceChildren(...old); morphKids(app, fresh);
+    } finally { relang = null; }
+    window.scrollTo(0, y);
+    if (view) { watch(); setPlay(loaded === curUrl() && !audio.paused); paint(); }
   }
 
   /* ---------- sound shapes: loudness every 10 ms, and where the voice starts and ends ---------- */
@@ -874,7 +923,7 @@
       const [h, m] = ddFor.value.split(":"), v = two(tm.dataset.v); setField(ddFor, tm.dataset.tm === "hour" ? `${v}:${m}` : `${h}:${v}`);
       for (const x of tm.parentElement.children) { x.classList.toggle("on", x === tm); x.setAttribute("aria-pressed", x === tm); } return; }
     if (on("[data-sclear]")) { const i = $("[data-search]"); i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); i.focus(); return; }
-    const lg = on("button[data-lang]"); if (lg) { const c = lg.dataset.lang; closeSheet(c === T.code ? null : () => { ls.set("lang", c); location.reload(); }); return; }
+    const lg = on("button[data-lang]"); if (lg) { const c = lg.dataset.lang; closeSheet(c === T.code ? null : () => switchLang(c)); return; }
     if (on("[data-exp]")) return exportProgress();
     if (on("[data-imp]")) { const f = $("[data-impf]"); f.value = ""; f.click(); return; }
     const rm = on("[data-rem]"); if (rm) { // the reminder offered with the first goal: tomorrow at this time
