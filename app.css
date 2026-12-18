@@ -124,7 +124,8 @@ main{flex:1;display:flex;flex-direction:column;padding:0 var(--pad) 24px}
 .quick a{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:13.5px;line-height:1.25;text-align:center;color:var(--ink)}
 .quick span{display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:12px}
 .quick svg{width:27px;height:27px;stroke-width:1.5}
-.q-speak span{background:#FAE4DA;color:#AD4934}
+.q-hangul span{background:#FAE4DA;color:#AD4934}
+.q-hangul text{font-family:var(--ko)}
 .q-listen span{background:#EDE9CC;color:#687139}
 .q-sounds span{background:#E1EAF0;color:#416B82}
 .q-review span{background:#FBE6BF;color:#A1631C}
@@ -308,12 +309,54 @@ main{flex:1;display:flex;flex-direction:column;padding:0 var(--pad) 24px}
 .q-ch button{position:relative}
 .q-say{position:absolute;top:7px;right:7px;color:var(--soft)}
 .q-say svg{width:17px;height:17px}
+.q-ch:not(.answered) .rd,.q-ch:not(.answered) .tr{visibility:hidden} /* the meaning would give the answer away */
 .q-res{min-height:26px;margin-top:14px}
 .q-res.ok{color:#55653D;font-weight:600}
 .q-res.no{color:var(--accent)}
 .q-nav{display:flex;align-items:center;justify-content:space-between;min-height:54px;margin-top:8px;color:var(--soft);font-size:15px}
 .q-nav .btn{width:auto;padding:8px 20px}
 .q-next svg{width:18px;height:18px}
+.q-mh{margin-top:22px;text-align:left;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
+.q-miss{text-align:left}
+.q-miss .ko{font:600 21px/1.35 var(--ko)}
+.q-miss b{margin-right:14px;color:#55653D}
+.q-miss s{color:var(--accent);font-weight:400;text-decoration-thickness:1.5px}
+.q-end{display:flex;gap:10px;margin-top:24px}
+.q-end .btn{font-size:16px}
+
+/* the first sentence: its three steps */
+.steps{display:flex;justify-content:center;gap:6px;margin-top:12px;font-size:14px;color:var(--soft)}
+.steps li{padding:5px 12px;border:1px solid var(--line);border-radius:999px;white-space:nowrap}
+.steps .on{border-color:var(--accent);color:var(--accent);font-weight:600}
+.steps .ok{border-color:#C9D1B5;color:#55653D}
+
+/* after comparing: the learner's own judgement; at the end of a topic, the next one */
+.judge{margin-top:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.judge p{text-align:center;font:600 16px/1.4 var(--head)}
+.judge div,.gd-r div,.gd-b{display:flex;gap:10px;margin-top:10px}
+.judge .btn,.gd-r .btn,.gd-b .btn,.t-done .btn{min-height:46px;font-size:16px}
+.t-done{margin-top:10px;padding:12px 14px;border-radius:12px;background:var(--tint)}
+.t-done b{display:flex;align-items:center;gap:6px;margin-bottom:8px;font:600 17px/1.3 var(--head);color:var(--accent)}
+.t-done b svg{width:20px;height:20px;stroke-width:2.2}
+.t-done .btn svg{width:18px;height:18px}
+
+/* the day's goal reached */
+.gd{display:flex;justify-content:center;padding:18px 0 8px}
+.gd .plums{gap:8px}
+.gd .plum{width:34px;height:34px}
+.gd-r{margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--tint)}
+.gd-r p{display:flex;align-items:center;gap:10px;font-weight:500}
+.gd-r p svg{flex:none;width:22px;height:22px;color:var(--accent)}
+.gd-b{margin-top:16px}
+
+/* Hangul */
+.hg{padding-bottom:28px}
+.hg .sec:first-child{margin-top:18px}
+.hg-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:8px}
+.hg-g button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:10px 4px 8px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.hg-g button:active{background:var(--tint)}
+.hg-g b{font:600 28px/1.25 var(--ko)}
+.hg-g small{font-size:13.5px;color:var(--soft)}
 
 /* settings */
 .set h2{margin:20px 4px 8px;font-size:15px;letter-spacing:.09em;text-transform:uppercase;color:#9B3324}

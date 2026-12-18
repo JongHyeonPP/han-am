@@ -44,7 +44,7 @@
   const fmt = t => { t = isFinite(t) ? t : 0; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`; };
   const fmtD = t => fmt(t > 0 ? Math.max(1, Math.round(t)) : 0); // a whole length, rounded
   const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().normalize("NFC");
-  const AV = "3249ac02"; // version of the audio folder, filled in by .githooks/stamp.js
+  const AV = "a3975930"; // version of the audio folder, filled in by .githooks/stamp.js
   const src = (id, speed) => typeof id === "string" ? `audio/w/${id}_${speed}.mp3?v=${AV}` : `audio/${String(id).padStart(3, "0")}_${speed}.mp3?v=${AV}`;
   const pid = v => /^\d+$/.test(v) ? +v : v; // ids in the page: numbers for sentences, w001 for words
   const PAIRS = C.pairs;
@@ -67,6 +67,16 @@
   const sentOnly = a => (a || []).filter(x => typeof x === "number"); // the daily count is sentences; words of the tricky sounds are not
   function setDone(id, on) { const a = store.get("done").filter(x => x !== id); if (on) a.push(id); store.set("done", a); log.put(id, on); }
   const countDone = list => { const d = new Set(store.get("done")); return list.filter(s => d.has(s.id)).length; };
+  // after comparing, the learner judges: "same" marks it practised, "not yet" keeps it for review, first
+  function judge(id, ok) {
+    const ag = store.get("again").filter(x => x !== id); if (!ok) ag.push(id); store.set("again", ag); rev = null;
+    if (ok) markDone(id);
+  }
+  // the fifth sentence of the day opens the goal sheet, once a day
+  function markDone(id) {
+    setDone(id, true);
+    if (typeof id === "number" && sentOnly(log.get()[day()]).length === GOAL && ls.get("goalday") !== day()) { ls.set("goalday", day()); goalSheet(id); }
+  }
 
   /* ---------- pieces ---------- */
   const svg = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
@@ -122,6 +132,7 @@
     cap: svg(`<path d="M12 5L2 9.800l10 4.7 10-4.700zM6 12v4.500c3.5 2.7 8.5 2.7 12 0V12M22 9.800v6"/>`),
     work: svg(`<rect x="3" y="7.5" width="18" height="12.5" rx="2"/><path d="M8.5 7.500V4.500h7v3M3 13h18M11 12v2.200h2V12"/>`),
     check: svg(`<path d="M6.5 12.500l3.8 3.8 7.5-8.3"/>`),
+    hangul: svg(`<text x="12" y="18.2" text-anchor="middle" font-size="17" font-weight="600" fill="currentColor" stroke="none">가</text>`),
     ring: `<svg class="ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28"/></svg>`,
   };
   const bar = (a, b) => `<span class="bar"><i style="width:${b ? (a / b * 100).toFixed(1) : 0}%"></i></span>`;
@@ -131,7 +142,7 @@
   const tabs = l => `<div class="tabs" role="tablist">${l.map(([href, text, on, ic]) => `<a href="${href}" role="tab" data-swap${on ? ' class="on" aria-selected="true"' : ""}>${ic || ""}${text}</a>`).join("")}</div>`;
 
   /* ---------- home ---------- */
-  const GOAL = 5; // sentences marked practised today; recording one marks it
+  const GOAL = 5; // sentences marked practised today (judged "same" after comparing, or ticked)
   // a five-petal plum blossom as one outline, so the empty one is a clean line
   const PLUM = (() => { let d = ""; for (let i = 0; i <= 120; i++) { const t = i / 120 * 2 * Math.PI, r = 4.6 + 5.2 * Math.pow(Math.abs(Math.cos(2.5 * (t + Math.PI / 2))), .55); d += `${i ? "L" : "M"}${(12 + r * Math.cos(t)).toFixed(2)} ${(12 + r * Math.sin(t)).toFixed(2)}`; } return d + "z"; })();
   const plum = on => `<svg viewBox="0 0 24 24" class="plum${on ? " on" : ""}"><path d="${PLUM}"/>${on ? `<circle cx="12" cy="12" r="2.1"/>${[0, 1, 2, 3, 4].map(i => { const a = -Math.PI / 2 + i * 2 * Math.PI / 5 + Math.PI / 5; return `<circle class="st" cx="${(12 + 3.4 * Math.cos(a)).toFixed(2)}" cy="${(12 + 3.4 * Math.sin(a)).toFixed(2)}" r=".75"/>`; }).join("")}` : ""}</svg>`;
@@ -143,15 +154,16 @@
     for (const c of [...C.cats.slice(k + 1), ...C.cats.slice(0, k)]) { const s = byCat(c.id).find(s => !done.has(s.id)); if (s) return s; }
     return cur;
   }
-  // review: five sentences, the saved ones not practised today first, then those practised longest ago; chosen once a day
+  // review: five sentences, those judged "not yet" first, then the saved ones not practised today, then those practised longest ago
   let rev = null;
   function reviewSet() {
     if (rev && rev.day === day()) return rev.ids;
-    const l = log.get(), today = new Set(l[day()] || []), lastOn = new Map();
+    const l = log.get(), today = new Set(l[day()] || []), lastOn = new Map(), has = id => C.sentences.some(s => s.id === id);
     for (const k of Object.keys(l).sort()) for (const id of l[k]) lastOn.set(id, k);
-    const fav = store.get("fav").slice().reverse().filter(id => !today.has(id) && C.sentences.some(s => s.id === id));
-    const old = store.get("done").filter(id => typeof id === "number" && !today.has(id) && !fav.includes(id)).sort((a, b) => (lastOn.get(a) || "").localeCompare(lastOn.get(b) || ""));
-    rev = { day: day(), ids: [...fav, ...old].slice(0, 5) };
+    const again = store.get("again").slice().reverse().filter(has);
+    const fav = store.get("fav").slice().reverse().filter(id => !today.has(id) && !again.includes(id) && has(id));
+    const old = store.get("done").filter(id => typeof id === "number" && !today.has(id) && !fav.includes(id) && !again.includes(id)).sort((a, b) => (lastOn.get(a) || "").localeCompare(lastOn.get(b) || ""));
+    rev = { day: day(), ids: [...again, ...fav, ...old].slice(0, 5) };
     return rev.ids;
   }
   function home() {
@@ -164,9 +176,9 @@
     const today = Math.min(sentOnly(log.get()[day()]).length, 999), lit = Math.min(today, GOAL);
     const img = (a, id) => (a.find(x => x.id === id) || {}).img;
     const pic = (href, src, text) => `<a href="${href}"><span>${src ? `<img src="${src}" alt="">` : ""}</span><b>${text}</b></a>`;
-    // quick practice: listening goes to the first contrast not finished yet, review to saved sentences
-    const pair = PAIRS.find(p => countDone(wordsOf(p)) < wordsOf(p).length) || PAIRS[0], favs = store.get("fav");
-    const quick = [["speak", `#/c/${s.cat}/${s.id}`, I.mic], ["listen", `#/am/${pair.id}`, I.quiz], ["sounds", "#/practice/sounds", I.wave], ["review", reviewSet().length ? "#/review" : "#/saved", I.cards]];
+    // quick practice: the quiz goes to the first contrast not finished yet; review, with nothing to review, to today's phrase
+    const pair = PAIRS.find(p => countDone(wordsOf(p)) < wordsOf(p).length) || PAIRS[0];
+    const quick = [["hangul", "#/hangul", I.hangul], ["listen", `#/am/${pair.id}`, I.quiz], ["sounds", "#/practice/sounds", I.wave], ["review", reviewSet().length ? "#/review" : `#/c/${s.cat}/${s.id}`, I.cards]];
     view = { items: [s], base: "", sel: s.id, p: 0, mini: true };
     app.innerHTML = `
       <section class="hero"><img class="h-art" src="${$("link[data-hero]").getAttribute("href")}" alt="">
@@ -255,11 +267,11 @@
   /* ---------- sentence practice ---------- */
   let view = null; // {items, base, sel, p, back, title, words: difficult-sound words, mini: the card on the home page}
   const opt = { rate: 1, loop: false, cont: false }; // kept while moving between sentences
-  // playback rate: at 0.7 and below the slow recording (read at about 0.7) is the base, so slow speeds stay natural
-  const RATES = [0.5, 0.7, 0.85, 1, 1.25], SLOW = 0.7;
+  // playback rate: 0.7 and 0.5 have their own files, slowed beforehand (WSOLA, work/.../음성_아라/make_slow_wsola.py), played as they are
+  const RATES = [0.5, 0.7, 0.85, 1, 1.25], FILES = { 0.5: "half", 0.7: "slow" };
   try { const r = demo ? 1 : +localStorage.getItem("hanam.rate"); if (RATES.includes(r)) opt.rate = r; } catch {}
-  const file = () => opt.rate <= SLOW ? "slow" : "normal";
-  const pr = () => opt.rate / (file() === "slow" ? SLOW : 1); // playbackRate on that file
+  const file = () => FILES[opt.rate] || "normal";
+  const pr = () => FILES[opt.rate] ? 1 : opt.rate; // playbackRate on that file
   function setRate(r) { opt.rate = r; if (!demo) try { localStorage.setItem("hanam.rate", r); } catch {} }
   // a choice menu: the hidden select keeps the value and its change event, the button opens the choices in a sheet
   const sel = (attr, opts, cur, name) => { const now = opts.find(([v]) => String(v) === String(cur)) || opts[0];
@@ -281,9 +293,11 @@
       ${waveBox()}<span class="turn" aria-live="polite">${t_("your_turn")}</span></div>`;
   function study(o) {
     const first = o.items.find(s => s.id === o.sel) || o.items.find(s => !store.get("done").includes(s.id)) || o.items[0];
-    view = { ...o, p: 0 };
+    // hints hidden: as last chosen, or hidden from the start in review; guide: the first sentence of a new learner, with its three steps
+    view = { ...o, p: 0, hide: o.hide ?? !!opt.hide, guide: o.guide && o.guide === first.id ? first.id : null, step: 1 };
     app.innerHTML = `<div class="s-top st"><a class="ib" href="${o.back}" data-back="1" aria-label="${t_("back")}">${I.back}</a><h1>${o.title}</h1>
-        <button class="ib" data-act="hide" aria-label="${t_("hide_hints")}" aria-pressed="${!!opt.hide}">${opt.hide ? I.eyeOff : I.eye}</button><button class="ib" data-list aria-label="${t_(o.words ? "list_w" : "list")}">${I.list}</button>${o.words ? "" : `<button class="ib mark" data-act="fav" aria-label="${t_("save")}">${I.mark}</button>`}</div>${o.top || ""}
+        <button class="ib" data-act="hide" aria-label="${t_("hide_hints")}" aria-pressed="${view.hide}">${view.hide ? I.eyeOff : I.eye}</button><button class="ib" data-list aria-label="${t_(o.words ? "list_w" : "list")}">${I.list}</button>${o.words ? "" : `<button class="ib mark" data-act="fav" aria-label="${t_("save")}">${I.mark}</button>`}</div>${o.top || ""}
+      ${view.guide ? `<ol class="steps">${[1, 2, 3].map(n => `<li${n === 1 ? ' class="on" aria-current="step"' : ""}>${n} ${t_("step_" + n)}</li>`).join("")}</ol>` : ""}
       <section class="detail"></section>
       <div class="dock"></div>`;
     select(first.id);
@@ -291,7 +305,8 @@
   function select(id, keepRun) {
     if (!keepRun) contStop();
     stopAll(); stopRec(); stopMine();
-    view.sel = id; view.p = 0; takes = []; picked = null;
+    view.sel = id; view.p = 0; view.judge = null; takes = []; picked = null;
+    if (view.guide && view.guide !== id) { view.guide = null; const g = $(".steps"); if (g) g.remove(); } // the steps are for the first sentence only
     renderDetail(); loadTakes(id);
     history.replaceState(history.state, "", `${view.base}/${id}`); trail[trail.length - 1] = location.hash;
     if (!view.words) ls.set("last", id);
@@ -302,7 +317,7 @@
   function renderDetail() {
     const s = view.items.find(x => x.id === view.sel), i = view.items.indexOf(s), fav = store.get("fav").includes(s.id);
     const mk = $(".s-top .mark"); if (mk) { mk.classList.toggle("on", fav); mk.setAttribute("aria-pressed", fav); }
-    const help = `<button class="rd-help" data-rules aria-label="${t_("rules_t")}">${I.help}</button>`, hid = !!opt.hide, rd = !hid && show.read && s.read;
+    const help = `<button class="rd-help" data-rules aria-label="${t_("rules_t")}">${I.help}</button>`, hid = !!view.hide, rd = !hid && show.read && s.read;
     const d = $(".detail"); d.classList.remove("has");
     d.innerHTML = `<p class="nth"><span>${t_(view.words ? "word_n" : "sentence_n", { a: i + 1, b: view.items.length })}</span></p>
       <div class="say-it">${/(니다|니까)[.?!]?$/.test(s.ko) && !view.words ? `<span class="badge">${t_("formal")}</span>` : ""}
@@ -317,8 +332,17 @@
     renderRec(); loadWave(); watch();
   }
   // the sound spelling with the syllables that are said differently from how they are written in red
+  // a final consonant carried over to a following ㅇ (울이 → 우리) is not marked: only syllables whose sound itself changes
+  const LINK = { 1: [0, 0], 2: [0, 1], 3: [1, 9], 4: [0, 2], 5: [4, 12], 7: [0, 3], 8: [0, 5], 9: [8, 0], 10: [8, 6], 11: [8, 7], 12: [8, 9], 13: [8, 16], 14: [8, 17], 16: [0, 6], 17: [0, 7], 18: [17, 10], 19: [0, 9], 20: [0, 10], 22: [0, 12], 23: [0, 14], 24: [0, 15], 25: [0, 16], 26: [0, 17] }; // final -> [final left, initial carried]
+  function linked(ko) { // the written syllables with only the carrying-over applied, word by word
+    return ko.split(/\s+/).flatMap(w => {
+      const n = [...w].filter(c => c >= "가" && c <= "힣").map(c => { const k = c.charCodeAt(0) - 0xAC00; return [Math.floor(k / 588), Math.floor(k % 588 / 28), k % 28]; });
+      for (let i = 0; i + 1 < n.length; i++) { const m = LINK[n[i][2]]; if (m && n[i + 1][0] === 11) { n[i][2] = m[0]; n[i + 1][0] = m[1]; } }
+      return n.map(([a, b, c]) => String.fromCharCode(0xAC00 + a * 588 + b * 28 + c));
+    });
+  }
   function soundMarked(s) {
-    const ko = [...s.ko].filter(c => c >= "가" && c <= "힣"); let i = 0;
+    const ko = linked(s.ko); let i = 0;
     return [...s.sound].map(c => { if (c < "가" || c > "힣") return esc(c); const same = ko[i++] === c; return same ? c : `<b class="chg">${c}</b>`; }).join("");
   }
   const watch = () => { ro.disconnect(); document.querySelectorAll(".detail .wave").forEach(w => ro.observe(w)); };
@@ -333,8 +357,35 @@
     if (has) $(".tk").innerHTML = sel("data-take", takes.map((x, k) => [x.k, t_("take_n", { n: takes.length - k })]), picked, t_("my_voice")) + `<button class="ib tk-del" data-act="deltake" aria-label="${t_("del_take")}">${I.trash}</button>`;
     $(".dock").innerHTML = `<div class="acts">${on ? `<button class="btn rec-on" data-act="rec">${I.stop}${t_("stop")}<span class="rec-t">0:00</span></button>`
         : has ? `<button class="btn line" data-act="rec">${I.mic}${t_("record_again")}</button><button class="btn" data-act="compare">${I.cmp}${t_("compare")}</button>`
-        : `<button class="btn" data-act="rec">${I.mic}${t_("record")}</button>`}</div>${has && !on ? askLink("ask_rec") : ""}
+        : `<button class="btn" data-act="rec">${I.mic}${t_("record")}</button>`}</div>${judgeBox(has && !on)}${has && !on ? askLink("ask_rec") : ""}${topicDone(i)}
       <div class="d-nav"><button data-act="prev"${i ? "" : " disabled"}>${I.back}${t_("prev")}</button><button class="done${done ? " on" : ""}" data-act="done" role="checkbox" aria-checked="${done}"><i>${I.check}</i>${t_("practiced")}</button><button data-act="next"${i < view.items.length - 1 ? "" : " disabled"}>${t_("next")}${I.fwd}</button></div>`;
+  }
+  // after comparing: did it sound the same? asked about the red letters when the sentence has some
+  function judgeBox(can) {
+    if (!can || view.judge !== view.sel) return "";
+    const s = view.items.find(x => x.id === view.sel), red = soundMarked(s).includes("chg");
+    return `<div class="judge"><p>${t_(red ? "j_red" : "j_q")}</p><div><button class="btn line" data-act="j0">${t_("j_not")}</button><button class="btn" data-act="j1">${t_("j_same")}</button></div></div>`;
+  }
+  // the last sentence of a topic with every one practised: on to the next topic that has one left
+  function topicDone(i) {
+    if (!view.cat || i !== view.items.length - 1 || countDone(view.items) < view.items.length) return "";
+    const k = C.cats.findIndex(c => c.id === view.cat), order = [...C.cats.slice(k + 1), ...C.cats.slice(0, k)], done = new Set(store.get("done"));
+    const n = order.find(c => byCat(c.id).some(s => !done.has(s.id))) || order[0];
+    return `<div class="t-done"><b>${I.check}${t_("topic_done")}</b><a class="btn line" href="#/c/${n.id}">${t_("next_topic", { t: esc(n.tr) })}${I.fwd}</a></div>`;
+  }
+  function guideStep(n) { // the step now: 2 once the sample was heard, 3 once recorded, 4 when compared (all done)
+    if (!view || !view.guide || view.step >= n) return;
+    view.step = n; document.querySelectorAll(".steps li").forEach((li, k) => { li.classList.toggle("on", k + 1 === n); li.classList.toggle("ok", k + 1 < n); k + 1 === n ? li.setAttribute("aria-current", "step") : li.removeAttribute("aria-current"); });
+  }
+  // the goal sheet: today's five, and the first time, with reminders off in the app, an offer to remind at this hour tomorrow
+  function goalSheet(id) {
+    const list = sentOnly(log.get()[day()]).map(x => C.sentences.find(s => s.id === x)).filter(Boolean);
+    const ask = NATIVE && NATIVE.setReminder && !appSet().remind && !ls.get("remasked");
+    if (ask) ls.set("remasked", "1");
+    sheet(t_("goal_done"), `<div class="gd"><span class="plums">${Array.from({ length: GOAL }, () => plum(true)).join("")}</span></div>
+      <ul class="rows">${list.map(s => `<li><span class="row"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></span></span><button class="ib say" data-say="${s.id}" aria-label="${t_("play")}">${I.speaker}</button></li>`).join("")}</ul>
+      ${ask ? `<div class="gd-r"><p>${I.bell}<span>${t_("rem_q")}</span></p><div><button class="btn line" data-rem="0">${t_("rem_no")}</button><button class="btn" data-rem="1">${t_("rem_yes")}</button></div></div>` : ""}
+      <div class="gd-b"><button class="btn line" data-gd="home">${t_("enough")}</button><button class="btn" data-gd="${id}">${t_("more5")}</button></div>`);
   }
   function openList() {
     const done = new Set(store.get("done"));
@@ -353,8 +404,27 @@
         <div class="q-top"><button class="play" data-q="play" aria-label="${t_("play")}"><span class="ic">${I.play}</span></button>${rateSel("data-qrate")}</div>
         <div class="q-ch"></div><p class="q-res" aria-live="polite"></p>
         <div class="q-nav"><span class="q-score"></span><button class="btn q-next" data-q="next">${t_("q_next")}${I.fwd}</button></div></section>`;
-    quiz = { p, order: shuffle(p.sets.map((_, i) => i)), k: -1, right: 0, n: 0, set: null, word: null, got: null };
+    // the sets missed in the last round come first
+    const missed = (qMem("qmiss")[p.id] || []).filter(i => i < p.sets.length), rest = p.sets.map((_, i) => i).filter(i => !missed.includes(i));
+    quiz = { p, order: [...shuffle(missed), ...shuffle(rest)], k: -1, right: 0, n: 0, set: null, word: null, got: null, miss: [] };
     quizNext(false);
+  }
+  const ROUND = 10; // words in a round of the quiz
+  const qMem = k => { try { return JSON.parse(ls.get(k)) || {}; } catch { return {}; } };
+  function quizEnd() { // the round's result: kept per contrast (the last 20), with the words missed to hear again
+    const p = quiz.p, miss = qMem("qmiss"), res = qMem("qres");
+    miss[p.id] = [...new Set(quiz.miss.map(m => m.si))]; ls.set("qmiss", JSON.stringify(miss));
+    res[p.id] = [...(res[p.id] || []), [day(), quiz.right, ROUND]].slice(-20); ls.set("qres", JSON.stringify(res));
+    const to = (quiz.miss[0] ? quiz.miss[0].word : wordsOf(p)[0]).id;
+    $(".quiz").innerHTML = `<p class="q-gl" lang="ko">${glyph(p.title)}</p><h2>${t_("q_score", { a: quiz.right, b: ROUND })}</h2>
+      ${quiz.miss.length ? `<h3 class="q-mh">${t_("q_missed")}</h3><ul class="rows q-miss">${quiz.miss.map((m, k) => `<li><button class="row" data-qm="${k}" aria-label="${t_("play")}: ${esc(m.word.ko)}, ${esc(m.chose.ko)}"><span class="r-t"><span class="ko" lang="ko"><b>${esc(m.word.ko)}</b><s>${esc(m.chose.ko)}</s></span><span class="tr">${esc(m.word.tr)}</span></span>${I.speaker}</button></li>`).join("")}</ul>` : ""}
+      <div class="q-end"><a class="btn line" href="#/am/${p.id}/${to}">${t_("listen_repeat")}</a><button class="btn" data-q="again">${t_("q_again")}</button></div>`;
+    window.scrollTo(0, 0);
+  }
+  function qSay(id) { qAudio.src = src(id, file()); qAudio.defaultPlaybackRate = qAudio.playbackRate = pr(); return qAudio.play().catch(() => {}); }
+  function qPair(m) { // the right word, a short pause, the one chosen
+    const me = quiz.seq = {}, then = () => { qAudio.removeEventListener("ended", then); setTimeout(() => { if (quiz && quiz.seq === me) qSay(m.chose.id); }, 450); };
+    qAudio.addEventListener("ended", then); qSay(m.word.id);
   }
   const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   let quiz = null;
@@ -362,8 +432,9 @@
   qAudio.addEventListener("ended", () => qPlay(false));
   qAudio.addEventListener("pause", () => qPlay(false));
   function qPlay(on) { const b = $(".quiz .play .ic"); if (b) b.innerHTML = on ? I.pause : I.play; }
-  function quizSay() { if (!quiz) return; qAudio.src = src(quiz.word.id, file()); qAudio.defaultPlaybackRate = qAudio.playbackRate = pr(); qAudio.play().then(() => qPlay(true)).catch(() => {}); }
+  function quizSay() { if (!quiz || quiz.n >= ROUND && quiz.got === null) return; quiz.seq = null; qAudio.src = src(quiz.word.id, file()); qAudio.defaultPlaybackRate = qAudio.playbackRate = pr(); qAudio.play().then(() => qPlay(true)).catch(() => {}); }
   function quizNext(say) {
+    if (quiz.n >= ROUND) return quizEnd();
     quiz.k++; if (quiz.k && quiz.k % quiz.order.length === 0) shuffle(quiz.order);
     quiz.set = quiz.p.sets[quiz.order[quiz.k % quiz.order.length]];
     quiz.word = quiz.set[Math.floor(Math.random() * quiz.set.length)]; quiz.got = null;
@@ -373,8 +444,9 @@
   }
   function quizScore() { $(".q-score").textContent = quiz.n ? t_("q_score", { a: quiz.right, b: quiz.n }) : ""; }
   function quizPick(i) {
-    if (quiz.got !== null) { qAudio.src = src(quiz.set[i].id, file()); qAudio.defaultPlaybackRate = qAudio.playbackRate = pr(); qAudio.play().catch(() => {}); return; } // answered: hear each word to compare
-    const w = quiz.set[i], ok = w === quiz.word; quiz.got = i; quiz.n++; if (ok) quiz.right++;
+    if (quiz.got !== null) { quiz.seq = null; qSay(quiz.set[i].id); return; } // answered: hear each word to compare
+    const w = quiz.set[i], ok = w === quiz.word; quiz.got = i; quiz.n++; if (ok) quiz.right++; else quiz.miss.push({ si: quiz.order[quiz.k % quiz.order.length], word: quiz.word, chose: w });
+    if (quiz.n >= ROUND) $(".q-next").innerHTML = t_("next") + I.fwd; // the last word of the round leads to the result
     $(".q-ch").classList.add("answered");
     document.querySelectorAll(".q-ch button").forEach((b, k) => { b.setAttribute("aria-label", `${t_("play")}: ${quiz.set[k].ko}`); b.insertAdjacentHTML("beforeend", `<i class="q-say">${I.speaker}</i>`); if (quiz.set[k] === quiz.word) b.classList.add("right"); else if (k === i) b.classList.add("wrong"); });
     $(".q-res").innerHTML = ok ? t_("q_right") : t_("q_wrong", { w: `<b lang="ko">${esc(quiz.word.ko)}</b>` });
@@ -397,12 +469,43 @@
       <p class="ask-n">${I.clock}${t_("ask_wait")}</p>`;
   }
 
+  /* ---------- Hangul: every letter, its romanization, and its sound (consonants read with ㅏ) ---------- */
+  const HANGUL = [
+    ["hg_c", "ㄱ g/k 가,ㄴ n 나,ㄷ d/t 다,ㄹ r/l 라,ㅁ m 마,ㅂ b/p 바,ㅅ s 사,ㅇ -/ng 아,ㅈ j 자,ㅊ ch 차,ㅋ k 카,ㅌ t 타,ㅍ p 파,ㅎ h 하"],
+    ["hg_d", "ㄲ kk 까,ㄸ tt 따,ㅃ pp 빠,ㅆ ss 싸,ㅉ jj 짜"],
+    ["hg_v", "ㅏ a 아,ㅑ ya 야,ㅓ eo 어,ㅕ yeo 여,ㅗ o 오,ㅛ yo 요,ㅜ u 우,ㅠ yu 유,ㅡ eu 으,ㅣ i 이"],
+    ["hg_w", "ㅐ ae 애,ㅒ yae 얘,ㅔ e 에,ㅖ ye 예,ㅘ wa 와,ㅙ wae 왜,ㅚ oe 외,ㅝ wo 워,ㅞ we 웨,ㅟ wi 위,ㅢ ui 의"],
+  ].map(([k, l]) => [k, l.split(",").map(x => x.split(" "))]);
+  const hgId = syl => "h" + syl.charCodeAt(0).toString(16); // its recording: audio/w/hac00_normal.mp3 for 가
+  function hangul() {
+    app.innerHTML = `${subTop("#/", t_("hangul_t"))}<div class="hg">${HANGUL.map(([k, l]) => `<h2 class="sec">${t_(k)}</h2>
+      <div class="hg-g">${l.map(([j, r, s]) => `<button data-say="${hgId(s)}" aria-label="${j} ${r}"><b lang="ko">${j}</b><small>${r}</small></button>`).join("")}</div>`).join("")}</div>`;
+  }
+
+  /* ---------- progress to a file and back: what is kept in this browser, not the recordings ---------- */
+  const mine = () => { const o = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("hanam.")) o[k.slice(6)] = localStorage.getItem(k); } } catch {} return o; };
+  function exportProgress() {
+    const json = JSON.stringify({ app: "han-eum", v: 1, at: new Date().toISOString(), data: mine() }), name = `HanEum_progress_${day()}.json`;
+    if (NATIVE && NATIVE.saveFile) { NATIVE.saveFile(json, name); return; }
+    if (NATIVE && NATIVE.share) { NATIVE.share(btoa(unescape(encodeURIComponent(json))), "application/json", name, ""); return; } // the app before 1.4
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([json], { type: "application/json" })); a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  async function importProgress(f) {
+    let d; try { d = JSON.parse(await f.text()); } catch { return; }
+    if (!d || d.app !== "han-eum" || !d.data || typeof d.data !== "object") return;
+    askOk(t_("imp_q"), t_("imp"), () => {
+      try { for (const k of Object.keys(mine())) localStorage.removeItem("hanam." + k); for (const [k, v] of Object.entries(d.data)) if (typeof v === "string") localStorage.setItem("hanam." + k, v); } catch {}
+      location.replace(location.pathname + location.search);
+    });
+  }
+
   /* ---------- settings ---------- */
   const mb = n => n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toLocaleString(T.code, { maximumFractionDigits: 1 }) + " MB";
   const appSet = () => { try { return NATIVE && NATIVE.settings ? JSON.parse(NATIVE.settings()) : {}; } catch { return {}; } };
   const useText = async () => { const u = await recs.usage(), el = $(".rec-use"); if (el) el.textContent = `${mb(u)} / ${mb(REC_BYTES)}`; };
   function settings(page) {
-    const set = appSet();
+    const set = appSet(), canImport = !NATIVE || !!NATIVE.saveFile; // the app picks files from 1.4 on
     const link = (href, ic, text, val = "") => `<a href="${href}">${ic}<b>${text}</b><em${val ? ' class="rec-use"' : ""}>${val}</em>${I.fwd}</a>`;
     const tog = (k, on, ic, text) => `<label>${ic}<b>${text}</b><input type="checkbox" role="switch" class="sw" data-set="${k}"${on ? " checked" : ""}></label>`;
     const sub = (title, html) => { app.innerHTML = `${subTop("#/settings", title)}<div class="s-page">${html}</div>`; };
@@ -416,7 +519,9 @@
       <h2>${t_("s_practice")}</h2><div class="box"><div class="it">${I.speaker}<b>${t_("s_audio")}</b>${rateSel("data-srate")}</div>
         ${NATIVE ? `${tog("remind", set.remind, I.bell, t_("s_remind"))}<div class="it sub"${set.remind ? "" : " hidden"}><b>${t_("s_remind_time")}</b><input type="time" data-set="time" value="${esc(set.time || "20:00")}" hidden><button type="button" class="dd-b" data-time aria-haspopup="dialog" aria-label="${t_("s_remind_time")}"><span>${esc(set.time || "20:00")}</span>${I.down}</button></div>` : ""}</div>
       <h2>${t_("s_storage")}</h2><div class="box">${link("#/settings/recordings", I.mic, t_("s_recordings"), "…")}
-        ${NATIVE && set.update ? `<div class="it dl">${I.dl}<b>${t_("s_downloads")}</b>${sel('data-set="update"', UPDATES.map(v => [v, t_("up_" + v)]), set.update, t_("s_downloads"))}</div>` : ""}</div>
+        ${NATIVE && set.update ? `<div class="it dl">${I.dl}<b>${t_("s_downloads")}</b>${sel('data-set="update"', UPDATES.map(v => [v, t_("up_" + v)]), set.update, t_("s_downloads"))}</div>` : ""}
+        <button data-exp>${I.share}<b>${t_("exp")}</b>${I.fwd}</button>${canImport ? `<button data-imp>${I.doc}<b>${t_("imp")}</b>${I.fwd}</button>` : ""}</div>
+      ${canImport ? `<input type="file" accept=".json,application/json" data-impf hidden>` : ""}
       <h2>${t_("s_about")}</h2><div class="box">${link("#/settings/about", I.info, t_("s_about_app"))}${link("#/ask", I.chat, t_("ask"))}${link("#/settings/privacy", I.shield, t_("s_privacy"))}${link("#/settings/credits", I.doc, t_("s_credits"))}</div>
       ${NATIVE && set.version ? `<p class="ver">${BRAND} ${esc(set.version)}</p>` : ""}</div>`;
     useText();
@@ -464,14 +569,20 @@
 
   /* ---------- routes ---------- */
   const trail = []; // pages visited, so a back arrow goes back instead of adding a page
+  let guideId = null; // the sentence a new learner is sent to
   function route() {
     contStop(); stopAll(); stopRec(); stopMine(); quiz = null; qAudio.pause(); sayAudio.pause(); dropSheet();
     const h = location.hash.length > 1 ? location.hash : "#/";
+    // a new learner (nothing practised, nothing opened) starts on the first sentence, with its steps shown
+    if (h === "#/" && !demo && !ls.get("guided") && !ls.get("last") && !store.get("done").length && !Object.keys(log.get()).length) {
+      ls.set("guided", "1"); const f = byCat(C.cats[0].id)[0]; guideId = f.id; location.replace(`#/c/${f.cat}/${f.id}`); return;
+    }
     if (trail[trail.length - 2] === h) trail.pop(); else if (trail[trail.length - 1] !== h) trail.push(h);
     const [, a, b, c] = h.slice(1).split("/"), favs = a === "fav" ? store.get("fav").slice().reverse().map(id => C.sentences.find(s => s.id === id)).filter(Boolean) : [];
     view = null; let nav = "home", bare = true;
-    if (a === "c" && C.cats.some(x => x.id === b)) { const k = C.cats.find(x => x.id === b); study({ title: esc(k.tr), items: byCat(b), base: `#/c/${b}`, back: `#/g/${k.group}`, sel: +c }); }
-    else if (a === "review" && reviewSet().length) study({ title: t_("q_review"), items: reviewSet().map(id => C.sentences.find(s => s.id === id)), base: "#/review", back: "#/", sel: +b });
+    if (a === "c" && C.cats.some(x => x.id === b)) { const k = C.cats.find(x => x.id === b); study({ title: esc(k.tr), items: byCat(b), base: `#/c/${b}`, back: `#/g/${k.group}`, sel: +c, cat: b, guide: guideId }); guideId = null; }
+    else if (a === "review" && reviewSet().length) study({ title: t_("q_review"), items: reviewSet().map(id => C.sentences.find(s => s.id === id)), base: "#/review", back: "#/", sel: +b, hide: true });
+    else if (a === "hangul") hangul();
     else if (favs.length) study({ title: t_("nav_saved"), items: favs, base: "#/fav", back: "#/saved", sel: +b });
     else if (a === "am" && b) amView(b, c);
     else if (a === "search") { let q = b || ""; try { q = decodeURIComponent(q); } catch {} search(q); }
@@ -678,14 +789,14 @@
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
     catch { if (!NATIVE) alert(t_("no_mic")); return; } // the app explains it itself
     contStop(); stopAll(); stopMine();
-    const id = view.sel, chunks = [];
+    const id = view.sel, chunks = []; view.judge = null;
     let mr; try { mr = new MediaRecorder(stream, { audioBitsPerSecond: 48000 }); } catch { mr = new MediaRecorder(stream); }
     mr.ondataavailable = e => chunks.push(e.data);
     mr.onstop = async () => {
       stream.getTracks().forEach(t => t.stop()); rec = null;
       const blob = new Blob(chunks, { type: mr.mimeType });
       const r = { sid: id, t: Date.now(), type: mr.mimeType, size: blob.size, blob };
-      await recs.add({ ...r }); setDone(id, true); // saying a sentence counts as practising it
+      await recs.add({ ...r }); if (view && view.sel === id) guideStep(3); // practised only once judged after comparing
       if (view && view.sel === id) await loadTakes(id); else renderRec();
     };
     const me = rec = { mr, id, t0: Date.now() }; mr.start(); renderRec();
@@ -764,12 +875,25 @@
       for (const x of tm.parentElement.children) { x.classList.toggle("on", x === tm); x.setAttribute("aria-pressed", x === tm); } return; }
     if (on("[data-sclear]")) { const i = $("[data-search]"); i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); i.focus(); return; }
     const lg = on("button[data-lang]"); if (lg) { const c = lg.dataset.lang; closeSheet(c === T.code ? null : () => { ls.set("lang", c); location.reload(); }); return; }
+    if (on("[data-exp]")) return exportProgress();
+    if (on("[data-imp]")) { const f = $("[data-impf]"); f.value = ""; f.click(); return; }
+    const rm = on("[data-rem]"); if (rm) { // the reminder offered with the first goal: tomorrow at this time
+      if (rm.dataset.rem === "1" && NATIVE && NATIVE.setReminder) { const d = new Date(); NATIVE.setReminder(true, `${two(d.getHours())}:${two(d.getMinutes())}`); }
+      rm.closest(".gd-r").remove(); return;
+    }
+    const gd = on("[data-gd]"); if (gd) {
+      const v = gd.dataset.gd;
+      closeSheet(() => { if (v === "home") { location.hash = "#/"; return; } const n = nextUp(C.sentences.find(s => s.id === +v)); if (view && view.items.includes(n)) select(n.id); else location.hash = `#/c/${n.cat}/${n.id}`; });
+      return;
+    }
     if (on("[data-clear]")) { askOk(t_("s_rec_ask"), t_("delete"), () => recs.clear().then(useText)); return; }
     const rk = on("[data-rec]"); if (rk) { recs.all().then(l => { const r = l.find(x => x.k === +rk.dataset.rec); if (!r) return; URL.revokeObjectURL(sayAudio.src); sayAudio.src = URL.createObjectURL(r.blob); sayAudio.playbackRate = 1; sayAudio.play().catch(() => {}); }); return; }
     const say = on("[data-say]"); if (say) { if (view) { stopAll(); stopMine(); } sayAudio.src = src(pid(say.dataset.say), file()); sayAudio.defaultPlaybackRate = sayAudio.playbackRate = pr(); sayAudio.play().catch(() => {}); return; }
     if (quiz) {
-      const q = on("[data-q], [data-qpick]"); if (!q) return;
+      const q = on("[data-q], [data-qpick], [data-qm]"); if (!q) return;
       if (q.dataset.qpick !== undefined) quizPick(+q.dataset.qpick);
+      else if (q.dataset.qm !== undefined) qPair(quiz.miss[+q.dataset.qm]);
+      else if (q.dataset.q === "again") { qAudio.pause(); amView(quiz.p.id); window.scrollTo(0, 0); }
       else if (q.dataset.q === "next") quizNext(true);
       else if (!qAudio.paused) qAudio.pause(); else quizSay();
       return;
@@ -787,24 +911,32 @@
         if (loaded === curUrl() && !audio.paused) { audio.pause(); setPlay(false); }
         else if (opt.cont && !view.mini) { cont = { n: 1, gap: null }; contPlay(); }
         else { stopMine(); const p = view.p; if (loaded !== curUrl()) { ensure(); if (p > 0 && p < 1) seekTo(p); } else ensure(); if (view.mini) audio.loop = false; audio.play().catch(() => setPlay(false)); setPlay(true); }
+        if (!view.mini) guideStep(2);
         break;
-      case "hide": opt.hide = !opt.hide; t.setAttribute("aria-pressed", opt.hide); t.innerHTML = opt.hide ? I.eyeOff : I.eye; renderDetail(); prepTake(); break;
+      case "hide": // in review only for this visit; elsewhere kept for the next sentences
+        view.hide = !view.hide; if (view.base !== "#/review") opt.hide = view.hide;
+        t.setAttribute("aria-pressed", view.hide); t.innerHTML = view.hide ? I.eyeOff : I.eye; renderDetail(); prepTake(); break;
       case "deltake": { const tk = take(); if (tk) askOk(t_("del_take_q"), t_("delete"), async () => { stopMine(); await recs.del(tk.k); if (view && view.sel === id) loadTakes(id); }); break; }
       case "loop": opt.loop = !opt.loop; if (opt.loop && opt.cont) { opt.cont = false; contStop(); } audio.loop = opt.loop; modes(); break;
       case "cont": opt.cont = !opt.cont; if (opt.cont) { opt.loop = false; audio.loop = false; } else contStop(); modes(); break;
       case "fav": { const v = store.toggle("fav", id); t.classList.toggle("on", v); t.setAttribute("aria-pressed", v); break; }
-      case "done": setDone(id, !store.get("done").includes(id)); renderRec(); break;
+      case "done": if (store.get("done").includes(id)) setDone(id, false); else markDone(id); renderRec(); break;
+      case "j0": case "j1": view.judge = null; judge(id, t.dataset.act === "j1"); renderRec(); break;
       case "prev": if (i > 0) select(view.items[i - 1].id); break;
       case "next": if (i < view.items.length - 1) select(view.items[i + 1].id); break;
-      case "rec": toggleRec(); break;
+      case "rec": // before the very first recording, what it is for, ahead of the phone's microphone question
+        if (!rec && !demo && !ls.get("micok")) { askOk(t_("mic_why"), t_("step_2"), () => { ls.set("micok", "1"); toggleRec(); }); break; }
+        toggleRec(); break;
       case "mine": contStop(); if (mineSrc) { stopMine(); paint(); } else playMine(take()); break;
-      case "compare": contStop(); (async () => { const tk = take(); if (await playSample() && view && view.sel === id && take() === tk) { await new Promise(r => setTimeout(r, 450)); if (view && view.sel === id && take() === tk && audio.paused) await playMine(tk); } })(); break; // a short pause between the two
+      case "compare": contStop(); (async () => { const tk = take(); if (await playSample() && view && view.sel === id && take() === tk) { await new Promise(r => setTimeout(r, 450)); if (view && view.sel === id && take() === tk && audio.paused) await playMine(tk); else return;
+          if (view && view.sel === id && take() === tk) { view.judge = id; renderRec(); guideStep(4); } } })(); break; // a short pause between the two, then the question
       case "send": send(); break;
     }
   });
   document.addEventListener("change", e => {
     const el = e.target;
     if (el.matches("[data-srate]")) { setRate(+el.value); return; }
+    if (el.matches("[data-impf]")) { if (el.files[0]) importProgress(el.files[0]); return; }
     if (el.matches("[data-qrate]")) { setRate(+el.value); quizSay(); return; }
     if (el.matches("[data-take]")) { stopMine(); picked = +el.value; renderRec(); prepTake(); return; }
     if (el.matches("[data-rate]") && view) {
