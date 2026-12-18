@@ -313,8 +313,7 @@
           <div class="player"><button class="play me-p" data-act="mine" aria-label="${t_("my_voice")}"><span class="ic">${I.play}</span></button><div class="wave me" aria-hidden="true"><canvas></canvas></div><span class="time me-t"></span></div></div></div>
       <div class="opts"><span class="r1">${rateSel("data-rate")}</span><button data-act="loop" class="o-loop${opt.loop ? " on" : ""}" aria-pressed="${opt.loop}">${I.loop}${t_("repeat")}</button>
         <button data-act="cont" class="o-cont${opt.cont ? " on" : ""}" aria-pressed="${opt.cont}">${I.cont}${t_("autoplay")}</button><button data-act="send" class="o-send" hidden>${I.share}${t_("share")}</button></div>
-      ${s.tip ? `<details class="tip" open><summary>${I.bulb}<b>${t_("tip")}</b>${I.down}</summary><p>${esc(s.tip)}</p>${askLink("ask_tip")}</details>` : ""}
-      <div class="foot" aria-hidden="true"></div>`;
+      ${s.tip ? `<details class="tip" open><summary>${I.bulb}<b>${t_("tip")}</b>${I.down}</summary><p>${esc(s.tip)}</p>${askLink("ask_tip")}</details>` : ""}`;
     renderRec(); loadWave(); watch();
   }
   // the sound spelling with the syllables that are said differently from how they are written in red
@@ -395,7 +394,7 @@
       <h2>${t_("ask_start")}</h2><p class="ask-p">${t_("ask_choose")}</p>
       <div class="box ask-b">${FEEDBACK.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener"><span class="app ${x.k}">${tile[x.k]}</span><b>${esc(x.app)}</b>${I.out}</a>`).join("")}</div>
       <p class="ask-n">${I.share}${t_("ask_send")}</p>
-      <p class="ask-n">${I.clock}${t_("ask_wait")}</p><div class="foot" aria-hidden="true"></div>`;
+      <p class="ask-n">${I.clock}${t_("ask_wait")}</p>`;
   }
 
   /* ---------- settings ---------- */
@@ -419,7 +418,7 @@
       <h2>${t_("s_storage")}</h2><div class="box">${link("#/settings/recordings", I.mic, t_("s_recordings"), "…")}
         ${NATIVE && set.update ? `<div class="it dl">${I.dl}<b>${t_("s_downloads")}</b>${sel('data-set="update"', UPDATES.map(v => [v, t_("up_" + v)]), set.update, t_("s_downloads"))}</div>` : ""}</div>
       <h2>${t_("s_about")}</h2><div class="box">${link("#/settings/about", I.info, t_("s_about_app"))}${link("#/ask", I.chat, t_("ask"))}${link("#/settings/privacy", I.shield, t_("s_privacy"))}${link("#/settings/credits", I.doc, t_("s_credits"))}</div>
-      ${NATIVE && set.version ? `<p class="ver">${BRAND} ${esc(set.version)}</p>` : ""}</div><div class="foot" aria-hidden="true"></div>`;
+      ${NATIVE && set.version ? `<p class="ver">${BRAND} ${esc(set.version)}</p>` : ""}</div>`;
     useText();
   }
 
