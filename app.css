@@ -40,6 +40,8 @@ h1,h2,h3{font-family:var(--head);font-weight:600;line-height:1.25;text-wrap:bala
 .v-saved .sc-ridge{top:116px}
 .v-study .sc-plum{top:60px;width:31%}
 .v-study .sc-ridge{top:110px}
+.v-study:has(.steps) .sc-plum{top:108px}
+.v-study:has(.steps) .sc-ridge{top:156px} /* the first sentence's step chips sit above the picture, not on it */
 .v-am .scene,.v-search .scene,.v-fav:not(.bare) .sc-plum{display:none}
 .v-settings .sc-plum,.v-info .sc-plum,.v-ask .sc-plum{top:0;width:30%}
 .v-settings .sc-ridge,.v-info .sc-ridge,.v-ask .sc-ridge{display:none}
