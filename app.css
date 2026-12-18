@@ -43,7 +43,8 @@ h1,h2,h3{font-family:var(--head);font-weight:600;line-height:1.25;text-wrap:bala
 .v-study:has(.steps) .sc-plum{top:108px}
 .v-study:has(.steps) .sc-ridge{top:156px} /* the first sentence's step chips sit above the picture, not on it */
 .v-am .scene,.v-search .scene,.v-fav:not(.bare) .sc-plum{display:none}
-.v-settings .sc-plum,.v-info .sc-plum,.v-ask .sc-plum{top:0;width:30%}
+.v-settings .sc-plum,.v-info .sc-plum{top:0;width:30%}
+.v-ask .sc-plum{width:30%} /* below the top bar, like the other tabs */
 .v-settings .sc-ridge,.v-info .sc-ridge,.v-ask .sc-ridge{display:none}
 .top,main,.nav{position:relative;z-index:1}
 
@@ -171,7 +172,7 @@ main{flex:1;display:flex;flex-direction:column;padding:0 var(--pad) 24px}
 .back svg{width:21px;height:21px}
 .g-head{padding:0 0 56px}
 .g-head small{font:400 17px/1.2 var(--ko-s);color:var(--soft);margin-left:4px}
-.g-head .ib{position:absolute;right:-11px;top:38px}
+.g-head .ib{position:absolute;right:-6px;top:38px;background:color-mix(in srgb,var(--paper) 88%,transparent);border-radius:50%} /* it sits on the plum branch */
 .cats{display:grid;grid-template-columns:1fr 1fr;column-gap:18px}
 .cat{display:flex;flex-direction:column;align-items:center;padding:12px 0 16px;text-align:center}
 .cat:nth-child(n+3){border-top:1px solid var(--line)}
