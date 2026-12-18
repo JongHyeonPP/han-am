@@ -390,6 +390,49 @@ ol.ab-l{list-style:decimal}
 .ab-l li{margin-bottom:8px}
 .txt{display:block;width:100%;min-height:52px;margin-top:8px;color:var(--accent);font-size:15.5px}
 
+/* how to use: one folded card for each thing a learner wants to do; inside, the buttons as they look on that screen */
+.ug{display:flex;flex-direction:column;gap:10px;padding:18px 0 32px}
+.ug details{border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.ug summary{display:flex;align-items:center;gap:14px;min-height:66px;padding:9px 12px 9px 11px;cursor:pointer;list-style:none}
+.ug summary::-webkit-details-marker{display:none}
+.ug summary>span{flex:none;display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:12px}
+.ug summary>span svg{width:26px;height:26px;stroke-width:1.5}
+.ug summary b{flex:1;min-width:0;font:600 17.5px/1.3 var(--head)}
+.ug summary>svg{width:18px;height:18px;color:var(--soft);transition:transform .2s}
+.ug [open] summary>svg{transform:rotate(180deg)}
+.ug [open]{border-color:#C9B299}
+.ug [open] summary{border-bottom:1px solid #EADFCF}
+.k1{background:var(--tint);color:var(--accent)}.k2{background:#E1EAF0;color:#416B82}.k3{background:#FAE4DA;color:#AD4934}.k4{background:#FBE6BF;color:#A1631C}
+.k5{background:#EDE9CC;color:#687139}.k6{background:#E7E1EE;color:#6B5687}.k7{background:#DFECE6;color:#3F7460}.k8{background:#ECE5DA;color:#6B5B4B}
+.k3 text{font-family:var(--ko)}
+.ug-s{padding:16px 14px 4px}
+.ug-s li{position:relative;display:flex;align-items:center;gap:14px;padding-bottom:16px}
+.ug-s:not(.flat) li:not(:last-child)::before{content:"";position:absolute;left:21px;top:44px;bottom:0;width:2px;background:#E6D8C5} /* steps done in order are joined */
+.ug-k{flex:none;position:relative;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:10px;background:var(--accent);color:#FFF9F0}
+.ug-k.round{border-radius:50%}
+.ug-k.round svg{width:20px;height:20px;fill:currentColor;stroke:none}
+.ug-k.line{background:var(--card);border:1.5px solid var(--accent);color:var(--accent)}
+.ug-k.line svg,.ug-k.green svg{stroke-width:2.2}
+.ug-k.ghost{background:var(--card);border:1px solid #CDBBA3;color:var(--ink)}
+.ug-k.green{background:#EDF0E2;border:1.5px solid var(--me);color:#55653D}
+.ug-k b{font:600 24px/1 var(--ko)}
+.ug-k small{font-size:13.5px;color:var(--soft)}
+.ug-k text{font-family:var(--body)}
+.ug-k i{position:absolute;left:-7px;top:-7px;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 11.5px/1 var(--body)}
+.ug-t{flex:1;min-width:0}
+.ug-t b{display:block;font:600 16.5px/1.3 var(--body)}
+.ug-t small{display:block;margin-top:1px;font-size:14.5px;line-height:1.4;color:var(--soft)}
+.ug-o{margin:0 14px;padding:12px 0 6px;border-top:1px solid #EADFCF}
+.ug-o h3{font:600 12.5px/1.3 var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
+.ug-o ul{display:grid;grid-template-columns:1fr 1fr;column-gap:12px;margin-top:4px}
+.ug-o li{display:flex;align-items:center;gap:10px;min-height:42px;font-size:15px;line-height:1.25}
+.ug-o svg{width:22px;height:22px}
+.ug-o .dd-b{min-height:26px;padding:0 5px 0 7px;gap:3px;font-size:12.5px;border-radius:6px}
+.ug-o .dd-b svg{width:11px;height:11px}
+.ug-go{padding:6px 14px 14px}
+.ug-go .btn{min-height:48px;font-size:16px}
+.ug-go svg{width:19px;height:19px}
+
 /* ask a Korean: two quiet links in practice, and the page they open */
 .ask-l{display:flex;align-items:center;gap:8px;min-height:48px;font-size:14.5px;line-height:1.35;color:var(--soft)}
 .ask-l svg{width:19px;height:19px}

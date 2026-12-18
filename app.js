@@ -530,6 +530,30 @@
     if (NATIVE && NATIVE.shareText) { NATIVE.shareText(`${text}\n${STORE_URL}`); return; }
     navigator.share({ text, url: STORE_URL }).catch(() => {});
   }
+  /* ---------- how to use: what a learner wants to do, one folded card each; the first two are done in order, so their steps are numbered ---------- */
+  function guide() {
+    const ko = x => `<span lang="ko">${x}</span>`, open = k => t_("g_open", { x: t_(k) });
+    const cur = C.sentences.find(x => x.id === +ls.get("last")), s = cur ? nextUp(cur) : byCat(C.cats[0].id)[0], sent = `#/c/${s.cat}/${s.id}`;
+    // a card: its colour and icon, title, steps [chip, chip content, name as on the button, one line], the other buttons of that screen, where its button goes
+    const cards = [
+      [I.mic, "g1", [["round", I.play, t_("step_1"), t_("g1a")], ["", I.mic, t_("record"), t_("g1b")], ["", I.cmp, t_("compare"), t_("g1c")],
+          ["line", I.check, `${t_("j_same")} · ${t_("j_not")}`, t_("g1d", { a: t_("j_same"), b: t_("j_not"), r: t_("q_review") }).replace("|", "<br>")]],
+        [[I.eye, "hide_hints"], [I.list, "list"], [I.mark, "save"], [`<span class="dd-b">1×${I.down}</span>`, "speed"], [I.loop, "repeat"], [I.cont, "autoplay"], [I.bulb, "tip"], [I.help, "rules_t"]], sent, t_("g1_go")],
+      [I.wave, "g2", [["ghost", I.wave, t_("q_sounds"), t_("g2a", { x: ko(PAIRS[0].title) })], ["round", I.play, t_("listen_choose"), t_("g2b", { n: ROUND })], ["green", I.check, t_("g2c_t"), t_("g2c")], ["", I.mic, t_("listen_repeat"), t_("g2d")]],
+        null, "#/practice/sounds", open("q_sounds")],
+      [I.hangul, "g3", [["ghost", `<b lang="ko">ㄱ</b>`, t_("g3a_t"), t_("g3a", { x: ko("ㅏ") })], ["ghost", "<small>g/k</small>", t_("g3b_t"), t_("g3b")]], null, "#/hangul", open("hangul_t")],
+      [I.cards, "q_review", [["ghost", I.cards, t_("q_review"), t_("g4a", { n: 5, b: t_("j_not") })], ["ghost", I.eyeOff, t_("g4b_t"), t_("g4b")]], null, reviewSet().length ? "#/review" : sent, open("q_review")],
+      [I.mark, "g5", [["ghost", I.mark, t_("save"), t_("g5a")], ["ghost", I.list, t_("nav_saved"), t_("g5b", { a: t_("saved_sentences"), b: t_("saved_recordings") })], ["ghost", I.mic, t_("s_recordings"), t_("g5c", { mb: mb(REC_BYTES) })]], null, "#/saved", open("nav_saved")],
+      [I.chart, "g6", [["ghost", I.check, t_("goal"), t_("g6a", { n: GOAL, h: t_("nav_home") })], ["ghost", I.chart, t_("nav_learning"), t_("g6b")], NATIVE && ["ghost", I.bell, t_("s_remind"), t_("g6c", { s: t_("settings") })]], null, "#/learning", open("nav_learning")],
+      [I.chat, "ask", [["ghost", I.chat, t_("ask_start"), t_("g7a", { apps: FEEDBACK.map(x => esc(x.app)).join(" · ") })], ["ghost", I.share, t_("share"), t_("g7b")], ["ghost", I.clock, t_("g7c_t"), t_("g7c")]], null, "#/ask", open("ask")],
+      [I.aa, "g8", [["ghost", I.gear, t_("settings"), t_("g8a")], ["ghost", I.trans, t_("s_show_tr"), t_("g8b")], T.read && ["ghost", I.speaker, t_("s_show_read"), t_("g8r")], ["ghost", I.aa, t_("s_show_rom"), t_("g8c")],
+          ["ghost", I.speaker, t_("s_audio"), t_("g8d")], ["ghost", I.share, t_("exp"), t_("g8e")]], null, "#/settings", open("settings")],
+    ];
+    app.innerHTML = `${subTop("#/settings", t_("s_guide"))}<div class="ug">${cards.map(([ic, k, steps, others, to, go], n) => `<details><summary><span class="k${n + 1}">${ic}</span><b>${t_(k)}</b>${I.down}</summary>
+      <ol class="ug-s${n < 2 ? "" : " flat"}">${steps.filter(Boolean).map(([c, chip, b, text], i) => `<li><span class="ug-k ${c}">${n < 2 ? `<i>${i + 1}</i>` : ""}${chip}</span><span class="ug-t"><b>${b}</b><small>${text}</small></span></li>`).join("")}</ol>
+      ${others ? `<div class="ug-o"><h3>${t_("g_other")}</h3><ul>${others.map(([c, key]) => `<li>${c}${t_(key)}</li>`).join("")}</ul></div>` : ""}
+      <div class="ug-go"><a class="btn" href="${to}">${go}${I.arrow}</a></div></details>`).join("")}</div>`;
+  }
   function settings(page) {
     const set = appSet(), canImport = !NATIVE || !!NATIVE.saveFile; // the app picks files from 1.4 on
     const link = (href, ic, text, val = "") => `<a href="${href}">${ic}<b>${text}</b><em${val ? ' class="rec-use"' : ""}>${val}</em>${I.fwd}</a>`;
@@ -543,6 +567,7 @@
         <h2>${t_("about_how")}</h2><ol class="ab-l">${["about_h1", "about_h2", "about_h3"].map(k => `<li>${t_(k)}</li>`).join("")}</ol>`);
       return;
     }
+    if (page === "guide") { guide(); return; }
     if (page === "privacy") { sub(t_("s_privacy"), `<p>${t_("priv_1")}</p><p>${t_("priv_2")}</p>`); return; }
     if (page === "credits") { sub(t_("s_credits"), ["cred_voice", "cred_art", "cred_font"].map(k => `<p>${t_(k)}</p>`).join("")); return; }
     app.innerHTML = `${subTop("#/", t_("settings"))}<div class="set">
@@ -554,7 +579,7 @@
         ${NATIVE && set.update ? `<div class="it dl">${I.dl}<b>${t_("s_downloads")}</b>${sel('data-set="update"', UPDATES.map(v => [v, t_("up_" + v)]), set.update, t_("s_downloads"))}</div>` : ""}
         <button data-exp>${I.share}<b>${t_("exp")}</b>${I.fwd}</button>${canImport ? `<button data-imp>${I.doc}<b>${t_("imp")}</b>${I.fwd}</button>` : ""}</div>
       ${canImport ? `<input type="file" accept=".json,application/json" data-impf hidden>` : ""}
-      <h2>${t_("s_about")}</h2><div class="box">${link("#/settings/about", I.info, t_("s_about_app"))}${STORE_URL && canShareText() ? `<button data-shareapp>${I.share}<b>${t_("s_share")}</b>${I.fwd}</button>` : ""}${DONATE_URL ? `<a href="${esc(DONATE_URL)}" target="_blank" rel="noopener">${I.heart}<b>${t_("s_support")}</b>${I.out}</a>` : ""}${link("#/settings/privacy", I.shield, t_("s_privacy"))}${link("#/settings/credits", I.doc, t_("s_credits"))}</div>
+      <h2>${t_("s_about")}</h2><div class="box">${link("#/settings/guide", I.help, t_("s_guide"))}${link("#/settings/about", I.info, t_("s_about_app"))}${STORE_URL && canShareText() ? `<button data-shareapp>${I.share}<b>${t_("s_share")}</b>${I.fwd}</button>` : ""}${DONATE_URL ? `<a href="${esc(DONATE_URL)}" target="_blank" rel="noopener">${I.heart}<b>${t_("s_support")}</b>${I.out}</a>` : ""}${link("#/settings/privacy", I.shield, t_("s_privacy"))}${link("#/settings/credits", I.doc, t_("s_credits"))}</div>
       ${NATIVE && set.version ? `<p class="ver">${BRAND} ${esc(set.version)}</p>` : ""}</div>`;
     useText();
   }
@@ -1039,6 +1064,11 @@
     else if (e.target.matches(".wave") && view && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); seekTo(view.p + (e.key === "ArrowRight" ? .05 : -.05)); }
   });
 
+  document.addEventListener("toggle", e => { // the guide: opening a card folds the others, and the opened one stays in view
+    const d = e.target, l = d.parentElement; if (!d.open || !l || !l.classList.contains("ug")) return;
+    for (const x of l.children) if (x !== d) x.open = false;
+    d.scrollIntoView({ block: "nearest" });
+  }, true);
   window.addEventListener("hashchange", route);
   route();
 })();
