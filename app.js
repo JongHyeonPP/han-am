@@ -101,7 +101,8 @@
     gear: gear(),
     home: svg(`<path d="M3.5 11.500L12 4l8.5 7.500M5.8 9.800V20h4.400v-5.500h3.600V20h4.400V9.8"/>`),
     book: svg(`<path d="M12 6.500C9.8 4.8 6.8 4.5 3 4.800v13.400c3.8-.3 6.8 0 9 1.7 2.2-1.7 5.2-2 9-1.700V4.800c-3.8-.3-6.8 0-9 1.700zM12 6.500v13.4"/>`),
-    chart: svg(`<path d="M4 20v-3M8 20v-6M12 20v-9M16 20V8M20 20V4"/>`),
+    chart: svg(`<path d="M3.5 20h17"/><path d="M4.5 15.5l5-5 3.5 3 6.5-6.5"/><path d="M15 7h4.5v4.5"/>`),
+    quiz: svg(`<path d="M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-7L7.5 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M9.8 8.6a2.2 2.2 0 1 1 3.1 2.1c-.6.3-.9.7-.9 1.3"/><circle class="dot" cx="12" cy="14.2" r=".7"/>`),
     wave: svg(`<path d="M3 11v2M6.5 8.500v7M10 5v14M13.5 8v8M17 10v4M20.5 11v2"/>`),
     trans: svg(`<path d="M2.5 5.500h10M7.5 3v2.500M10.5 5.500c-1 4-4 6.5-7.5 8M4.8 8.500c1.5 2.5 3.5 4 5.7 5M12 21l4.7-11 4.8 11M13.7 17.500h6"/>`),
     bell: svg(`<path d="M5 17.500c1.5-1.5 1.7-3.5 1.7-6.500a5.3 5.3 0 0 1 10.6 0c0 3 .2 5 1.7 6.500zM10 20.500h4M12 3.500v2"/>`),
@@ -142,15 +143,16 @@
     const pic = (href, src, text) => `<a href="${href}"><span>${src ? `<img src="${src}" alt="">` : ""}</span><b>${text}</b></a>`;
     // quick practice: listening goes to the first contrast not finished yet, review to saved sentences
     const pair = PAIRS.find(p => countDone(wordsOf(p)) < wordsOf(p).length) || PAIRS[0], favs = store.get("fav");
-    const quick = [["speak", `#/c/${s.cat}/${s.id}`, I.mic], ["listen", `#/am/${pair.id}`, I.phones], ["sounds", "#/practice/sounds", I.wave], ["review", favs.length ? `#/fav/${favs[favs.length - 1]}` : "#/saved", I.cards]];
+    const quick = [["speak", `#/c/${s.cat}/${s.id}`, I.mic], ["listen", `#/am/${pair.id}`, I.quiz], ["sounds", "#/practice/sounds", I.wave], ["review", favs.length ? `#/fav/${favs[favs.length - 1]}` : "#/saved", I.cards]];
     view = { items: [s], base: "", sel: s.id, p: 0, mini: true };
     app.innerHTML = `
       <section class="hero"><img class="h-art" src="${$("link[data-hero]").getAttribute("href")}" alt="">
         <h1 lang="ko">안녕하세요!</h1>
-        <p class="h-now">${esc(cat.tr)} · ${nDone}/${list.length}</p>
-        <div class="goal" role="img" aria-label="${t_("goal_aria", { n: today, m: GOAL })}"><span>${t_("goal")}</span><b>${today} / ${GOAL}</b>
+        <p class="h-now">${esc(cat.tr)}</p>
+        <div class="goal" role="img" aria-label="${t_("goal_aria", { n: today, m: GOAL })}"><span>${t_("goal")}</span>
           <span class="plums">${Array.from({ length: GOAL }, (_, i) => plum(i < lit)).join("")}</span></div>
-        <a class="btn h-go" href="${goTo}">${t_(cur ? "continue" : "start")}${I.arrow}</a></section>
+        <div class="h-cta"><a class="btn h-go" href="${goTo}">${t_(cur ? "continue" : "start")}${I.arrow}</a>
+          <span class="bar h-bar" role="img" aria-label="${t_("topic_aria", { t: esc(cat.tr), n: nDone, m: list.length })}"><i style="width:${nDone / list.length * 100}%"></i></span></div></section>
       <div class="surface">
         <h2 class="h2s">${t_("quick")}</h2>
         <div class="quick">${quick.map(([k, href, ic]) => `<a class="q-${k}" href="${href}"><span>${ic}</span>${t_("q_" + k)}</a>`).join("")}</div>
