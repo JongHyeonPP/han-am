@@ -63,7 +63,7 @@
   const matches = q => s => [s.ko, s.sound, s.rom, s.read, s.tr].some(t => norm(t).includes(q));
   const FEEDBACK = [{ k: "kakao", get app() { return t_("kakao"); }, url: "https://open.kakao.com/o/sGqDDP1i" }, { k: "zalo", app: "Zalo", url: "https://zaloapp.com/qr/p/i4j8rt47stfp?src=qr" }];
   const STORE_URL = ""; // the Play store page: the Share button in settings shows once this is set
-  const DONATE_URL = ""; // the donation page: the Support button in settings shows once this is set
+  const DONATE_URL = "https://buymeacoffee.com/haneum"; // the donation page: the Support button in settings shows once this is set
   const UPDATES = ["wifi", "cell", "off"]; // how the app (1.2 and later) fetches new content
 
   const setShow = (k, on) => { show[k] = on; ls.set("show." + k, on ? "1" : "0"); };
