@@ -44,7 +44,7 @@
   const fmt = t => { t = isFinite(t) ? t : 0; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`; };
   const fmtD = t => fmt(t > 0 ? Math.max(1, Math.round(t)) : 0); // a whole length, rounded
   const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().normalize("NFC");
-  const AV = "a3975930"; // version of the audio folder, filled in by .githooks/stamp.js
+  const AV = "21b43e8a"; // version of the audio folder, filled in by .githooks/stamp.js
   const src = (id, speed) => typeof id === "string" ? `audio/w/${id}_${speed}.mp3?v=${AV}` : `audio/${String(id).padStart(3, "0")}_${speed}.mp3?v=${AV}`;
   const pid = v => /^\d+$/.test(v) ? +v : v; // ids in the page: numbers for sentences, w001 for words
   const PAIRS = C.pairs;
