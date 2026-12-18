@@ -383,13 +383,12 @@
   }
   const sayAudio = new Audio(); // the small play buttons in lists
 
-  /* ---------- ask a Korean: the maker of the app, reached from settings, a tip, or a recording ---------- */
+  /* ---------- ask a Korean: the maker of the app, a main tab, also linked from settings, a tip, and a recording ---------- */
   const askLink = k => `<a class="ask-l" href="#/ask">${I.chat}<span>${t_(k)}</span>${I.out}</a>`;
   function ask() {
     const about = [["wave", "ask_a1"], ["say", "ask_a2"], ["fan", "ask_a3"], ["home", "ask_a4"], ["cap", "ask_a5"], ["work", "ask_a6"]];
     const tile = { kakao: svg(`<path d="M12 4c5 0 9 3.2 9 7.300s-4 7.3-9 7.300c-.7 0-1.3 0-2-.2L6 21l.8-3.600C4.5 16.1 3 13.9 3 11.3 3 7.2 7 4 12 4z"/>`), zalo: "Zalo" };
-    // reached from settings or from a sentence: back returns to whichever it was
-    app.innerHTML = `${subTop("#/settings", t_("ask")).replace("data-back", trail.length > 1 ? 'data-back="1"' : "data-back")}
+    app.innerHTML = `<section class="p-head"><h1>${t_("ask")}</h1></section>
       <section class="ask-me"><img src="${$("link[data-maker]").getAttribute("href")}" alt=""><div><h2>${t_("ask_hi")}</h2><p>${t_("ask_me")}</p></div></section>
       <p class="ask-n">${I.trans}${t_("ask_lang")}</p>
       <h2>${t_("ask_about")}</h2><ul class="ask-t">${about.map(([ic, k]) => `<li>${I[ic]}${t_(k)}</li>`).join("")}</ul>
@@ -426,7 +425,7 @@
 
   /* ---------- header, bottom menu, sheets ---------- */
   $(".top").innerHTML = `<a class="logo" href="#/"><img src="${$("link[data-logo]").getAttribute("href")}" alt=""><b>${BRAND}</b></a><a class="ib" href="#/search" aria-label="${t_("search")}">${I.search}</a><i></i><button class="lang" data-langs aria-label="${t_("language")}: ${T.name}">${I.globe}<span>${T.code.toUpperCase()}</span>${I.down}</button><i></i><a class="ib" href="#/settings" aria-label="${t_("settings")}">${I.gear}</a>`;
-  $(".nav").innerHTML = [["", I.home, "home"], ["practice", I.book, "practice"], ["saved", I.mark, "saved"], ["learning", I.chart, "learning"]].map(([h, ic, k]) => `<a href="#/${h}" data-nav="${k}">${ic}<span>${t_("nav_" + k)}</span></a>`).join("");
+  $(".nav").innerHTML = [["", I.home, "home"], ["practice", I.book, "practice"], ["saved", I.mark, "saved"], ["learning", I.chart, "learning"], ["ask", I.chat, "ask"]].map(([h, ic, k]) => `<a href="#/${h}" data-nav="${k}">${ic}<span>${t_(k === "ask" ? k : "nav_" + k)}</span></a>`).join("");
   let box = null, after = null; // the open sheet; the phone's back button closes it first
   function sheet(title, html) {
     box = document.createElement("dialog"); box.className = "sheet"; box.setAttribute("aria-label", title);
@@ -477,7 +476,6 @@
     else if (favs.length) study({ title: t_("nav_saved"), items: favs, base: "#/fav", back: "#/saved", sel: +b });
     else if (a === "am" && b) amView(b, c);
     else if (a === "search") { let q = b || ""; try { q = decodeURIComponent(q); } catch {} search(q); }
-    else if (a === "ask") ask();
     else if (a === "settings" || a === "info") settings(b);
     else {
       bare = false;
@@ -485,6 +483,7 @@
       else if (a === "g") { nav = "practice"; group(b); }
       else if (a === "saved" || a === "fav") { nav = "saved"; saved(b === "rec"); }
       else if (a === "learning") { nav = a; learning(); }
+      else if (a === "ask") { nav = a; ask(); }
       else home();
     }
     document.body.className = `v-${a || "home"}${bare ? " bare" : ""}${view && !view.mini ? " v-study" : ""}`;
