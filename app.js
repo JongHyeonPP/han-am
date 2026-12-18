@@ -351,7 +351,7 @@
           <div class="player"><button class="play me-p" data-act="mine" aria-label="${t_("my_voice")}"><span class="ic">${I.play}</span></button><div class="wave me" aria-hidden="true"><canvas></canvas></div><span class="time me-t"></span></div></div></div>
       <div class="opts"><span class="r1">${rateSel("data-rate")}</span><button data-act="loop" class="o-loop${opt.loop ? " on" : ""}" aria-pressed="${opt.loop}">${I.loop}${t_("repeat")}</button>
         <button data-act="cont" class="o-cont${opt.cont ? " on" : ""}" aria-pressed="${opt.cont}">${I.cont}${t_("autoplay")}</button><button data-act="send" class="o-send" hidden>${I.share}${t_("share")}</button></div>
-      ${s.tip ? `<details class="tip" open><summary>${I.bulb}<b>${t_("tip")}</b>${I.down}</summary><p>${esc(s.tip)}</p>${askLink("ask_tip")}</details>` : ""}`;
+      ${s.tip ? `<details class="tip" open><summary>${I.bulb}<b>${t_("tip")}</b>${I.down}</summary><p>${esc(s.tip)}</p></details>` : ""}`;
     renderRec(); loadWave(); watch();
   }
   // the sound spelling with the syllables that are said differently from how they are written in red

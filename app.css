@@ -441,8 +441,6 @@ ol.ab-l{list-style:decimal}
 .ask-l svg{width:19px;height:19px}
 .ask-l svg:last-child{width:15px;height:15px;margin-left:-2px}
 .ask-l span{text-decoration:underline;text-decoration-color:#C9B8A2;text-underline-offset:3px}
-.tip .ask-l{margin:-8px 14px 0}
-.has .tip .ask-l{margin:-8px 4px 0}
 .dock .ask-l{justify-content:center;min-height:44px;margin-bottom:-8px}
 .ask-me{display:flex;align-items:center;gap:16px;padding:20px 0 14px}
 .ask-me img{flex:none;width:112px;height:112px;border-radius:50%;border:1px solid var(--line)}
