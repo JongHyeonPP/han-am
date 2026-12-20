@@ -171,6 +171,7 @@ window.LANG={
 "step_1":"Listen",
 "step_2":"Record",
 "step_3":"Compare",
+"mic_ok":"Record",
 "mic_why":"Your voice is recorded only to compare with the original. It stays on this phone.",
 "q_hangul":"Hangul",
 "hangul_t":"Hangul sounds",
@@ -1016,5 +1017,9 @@ window.LANG={
 "w143":["to grill food",""],
 "w144":["to choose",""],
 "w145":["to roll along",""]},
-"rules":[{"h":"About the spelling","items":["The letters show how the sentence sounds, not how it is spelled in Hangul. 감사합니다 is written gamsahamnida because ㅂ sounds like ㅁ here.","It is only a guide. Listen to the voice, then compare your recording with it."]},{"h":"Vowels","items":["a (ㅏ) as in father, i (ㅣ) as in machine, u (ㅜ) as in rule, o (ㅗ) a short, round o.","eo (ㅓ) is one vowel, close to the o in song with relaxed lips.","eu (ㅡ) is one vowel: say u with your lips spread flat.","ae (ㅐ) and e (ㅔ) sound almost the same today, like the e in bed.","oe (ㅚ) and we (ㅞ) both sound like we in wet. ui (ㅢ) is eu gliding into i."]},{"h":"Consonants at the start","items":["g, d, b, j (ㄱ, ㄷ, ㅂ, ㅈ) are soft and relaxed. At the start of a sentence they can sound close to k, t, p, ch.","k, t, p, ch (ㅋ, ㅌ, ㅍ, ㅊ) have a strong puff of air.","kk, tt, pp, jj, ss (ㄲ, ㄸ, ㅃ, ㅉ, ㅆ) are tense, with almost no air. They are one sound, not two.","r (ㄹ) is one quick tap of the tongue, like tt in the American English word butter. ll is a long l."]},{"h":"Consonants at the end","items":["k, t, p at the end of a syllable are stopped short. Close the sound and do not release any air.","ng (ㅇ) is one sound, as in song."]},{"h":"Plain letters that sound tense","items":["After some final consonants a plain letter sounds tense. The letters in this spelling stay plain, and the Hangul in brackets shows the tense sound: 식당 is sikdang, [식땅]."]}]
+"rules":[{"h":"About the spelling","items":["The letters show how the sentence sounds, not how it is spelled in Hangul. 감사합니다 is written gamsahamnida because ㅂ sounds like ㅁ here.","It is only a guide. Listen to the voice, then compare your recording with it."]},{"h":"Vowels","items":["a (ㅏ) as in father, i (ㅣ) as in machine, u (ㅜ) as in rule, o (ㅗ) a short, round o.","eo (ㅓ) is one vowel, close to the o in song with relaxed lips.","eu (ㅡ) is one vowel: say u with your lips spread flat.","ae (ㅐ) and e (ㅔ) sound almost the same today, like the e in bed.","oe (ㅚ) and we (ㅞ) both sound like we in wet. ui (ㅢ) is eu gliding into i."]},{"h":"Consonants at the start","items":["g, d, b, j (ㄱ, ㄷ, ㅂ, ㅈ) are soft and relaxed. At the start of a sentence they can sound close to k, t, p, ch.","k, t, p, ch (ㅋ, ㅌ, ㅍ, ㅊ) have a strong puff of air.","kk, tt, pp, jj, ss (ㄲ, ㄸ, ㅃ, ㅉ, ㅆ) are tense, with almost no air. They are one sound, not two.","r (ㄹ) is one quick tap of the tongue, like tt in the American English word butter. ll is a long l."]},{"h":"Consonants at the end","items":["k, t, p at the end of a syllable are stopped short. Close the sound and do not release any air.","ng (ㅇ) is one sound, as in song."]},{"h":"Plain letters that sound tense","items":["After some final consonants a plain letter sounds tense. The letters in this spelling stay plain, and the Hangul in brackets shows the tense sound: 식당 is sikdang, [식땅]."]}],
+"sit":{
+},
+"act":{
+}
 };

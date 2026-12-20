@@ -41,7 +41,8 @@
     T = L; BRAND = T.ui.brand;
     document.documentElement.lang = T.code;
     document.title = `${BRAND} · ${t_("doc_title")}`;
-    for (const x of C.sentences) { const [tr, tip, read] = T.s[x.id]; x.tr = tr; x.tip = tip; x.read = read || ""; }
+    // sit: the situation a sentence is said in; act: the one thing to do when saying it (only some sentences have them)
+    for (const x of C.sentences) { const [tr, tip, read] = T.s[x.id]; x.tr = tr; x.tip = tip; x.read = read || ""; x.sit = (T.sit || {})[x.id] || ""; x.act = (T.act || {})[x.id] || ""; }
     for (const p of C.pairs) { [p.tr, p.tip] = T.pairs[p.id]; for (const w of p.sets.flat()) { const [tr, , read] = T.w[w.id]; w.tr = tr; w.read = read || ""; } }
     for (const g of C.groups) g.tr = T.groups[g.id];
     for (const c of C.cats) c.tr = T.cats[c.id];
@@ -53,10 +54,13 @@
   const byCat = id => C.sentences.filter(s => s.cat === id);
   const fmt = t => { t = isFinite(t) ? t : 0; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`; };
   const fmtD = t => fmt(t > 0 ? Math.max(1, Math.round(t)) : 0); // a whole length, rounded
-  const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().normalize("NFC");
+  // for search: no Vietnamese marks, and no dots between syllables, so a romanization copied as a·ni·yo finds aniyo
+  const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").replace(/[·‧・]/g, "").toLowerCase().normalize("NFC");
   const AV = "21b43e8a"; // version of the audio folder, filled in by .githooks/stamp.js
   const src = (id, speed) => typeof id === "string" ? `audio/w/${id}_${speed}.mp3?v=${AV}` : `audio/${String(id).padStart(3, "0")}_${speed}.mp3?v=${AV}`;
   const pid = v => /^\d+$/.test(v) ? +v : v; // ids in the page: numbers for sentences, w001 for words
+  // the recording an item plays: its own id, unless it names another (an item learned under one id can use a sound recorded for another)
+  const aud = x => x.audio || x.id;
   const PAIRS = C.pairs;
   const wordsOf = p => p.sets.flat();
   const glyph = t => esc(t).replace(/^받침 /, "<small>받침</small>");
@@ -86,7 +90,7 @@
     put(id, on) { const l = log.get(), k = day(), a = (l[k] || []).filter(x => x !== id); if (on) a.push(id); if (a.length) l[k] = a; else delete l[k]; ls.set("log", JSON.stringify(l)); },
   };
   const sentOnly = a => (a || []).filter(x => typeof x === "number"); // the daily count is sentences; words of the tricky sounds are not
-  function setDone(id, on) { const a = store.get("done").filter(x => x !== id); if (on) a.push(id); store.set("done", a); log.put(id, on); }
+  function setDone(id, on) { const a = store.get("done").filter(x => x !== id); if (on) a.push(id); store.set("done", a); log.put(id, on); rev = null; }
   const countDone = list => { const d = new Set(store.get("done")); return list.filter(s => d.has(s.id)).length; };
   // after comparing, the learner judges: "same" marks it practised, "not yet" keeps it for review, first
   function judge(id, ok) {
@@ -184,7 +188,7 @@
     for (const k of Object.keys(l).sort()) for (const id of l[k]) lastOn.set(id, k);
     const again = store.get("again").slice().reverse().filter(has);
     const fav = store.get("fav").slice().reverse().filter(id => !today.has(id) && !again.includes(id) && has(id));
-    const old = store.get("done").filter(id => typeof id === "number" && !today.has(id) && !fav.includes(id) && !again.includes(id)).sort((a, b) => (lastOn.get(a) || "").localeCompare(lastOn.get(b) || ""));
+    const old = store.get("done").filter(id => typeof id === "number" && has(id) && !today.has(id) && !fav.includes(id) && !again.includes(id)).sort((a, b) => (lastOn.get(a) || "").localeCompare(lastOn.get(b) || ""));
     rev = { day: day(), ids: [...again, ...fav, ...old].slice(0, 5) };
     return rev.ids;
   }
@@ -241,7 +245,7 @@
   }
 
   /* ---------- lists of sentences: search, saved ---------- */
-  const row = (s, href, extra = "", say = `data-say="${s.id}" aria-label="${t_("play")}"`) => `<li><a class="row" href="${href}"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span>${extra}</span></a><button class="ib say" ${say}>${I.speaker}</button></li>`;
+  const row = (s, href, extra = "", say = `data-say="${aud(s)}" aria-label="${t_("play")}"`) => `<li><a class="row" href="${href}"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span>${extra}</span></a><button class="ib say" ${say}>${I.speaker}</button></li>`;
   function search(q) {
     app.innerHTML = `${subTop("#/", t_("search"))}<label class="search">${I.search}<input type="search" enterkeyhint="search" placeholder="${t_("search_ph")}" value="${esc(q)}" data-search><button type="button" class="s-x" data-sclear aria-label="${t_("clear")}"${q ? "" : " hidden"}>${I.close}</button></label><ul class="rows"></ul>`;
     found(q); if (!q) $("[data-search]").focus();
@@ -314,7 +318,8 @@
   const player = () => `<div class="player">${playBtn()}
       ${waveBox()}<span class="turn" aria-live="polite">${t_("your_turn")}</span></div>`;
   function study(o) {
-    const first = o.items.find(s => s.id === o.sel) || o.items.find(s => !store.get("done").includes(s.id)) || o.items[0];
+    // review starts at its first sentence, where those judged "not yet" are, even when practised before; elsewhere at the first not practised yet
+    const first = o.items.find(s => s.id === o.sel) || (!o.inOrder && o.items.find(s => !store.get("done").includes(s.id))) || o.items[0];
     // hints hidden: as last chosen, or hidden from the start in review; guide: the first sentence of a new learner, with its three steps
     view = { ...o, p: 0, hide: o.hide ?? !!opt.hide, guide: o.guide && o.guide === first.id ? first.id : null, step: 1, ...(relang && relang.view || {}) };
     app.innerHTML = `<div class="s-top st"><a class="ib" href="${o.back}" data-back="1" aria-label="${t_("back")}">${I.back}</a><h1>${o.title}</h1>
@@ -406,13 +411,13 @@
     const ask = NATIVE && NATIVE.setReminder && !appSet().remind && !ls.get("remasked");
     if (ask) ls.set("remasked", "1");
     sheet(t_("goal_done"), `<div class="gd"><span class="plums">${Array.from({ length: GOAL }, () => plum(true)).join("")}</span></div>
-      <ul class="rows">${list.map(s => `<li><span class="row"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></span></span><button class="ib say" data-say="${s.id}" aria-label="${t_("play")}">${I.speaker}</button></li>`).join("")}</ul>
+      <ul class="rows">${list.map(s => `<li><span class="row"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></span></span><button class="ib say" data-say="${aud(s)}" aria-label="${t_("play")}">${I.speaker}</button></li>`).join("")}</ul>
       ${ask ? `<div class="gd-r"><p>${I.bell}<span>${t_("rem_q")}</span></p><div><button class="btn line" data-rem="0">${t_("rem_no")}</button><button class="btn" data-rem="1">${t_("rem_yes")}</button></div></div>` : ""}
       <div class="gd-b"><button class="btn line" data-gd="home">${t_("enough")}</button><button class="btn" data-gd="${id}">${t_("more5")}</button></div>`);
   }
   function openList() {
     const done = new Set(store.get("done"));
-    sheet(t_(view.words ? "list_w" : "list"), `<ul class="rows">${view.items.map(s => `<li><button class="row${s.id === view.sel ? " on" : ""}" data-pick="${s.id}"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></span>${done.has(s.id) ? `<span class="ck">${I.check}</span>` : ""}</button><button class="ib say" data-say="${s.id}" aria-label="${t_("play")}">${I.speaker}</button></li>`).join("")}</ul>`);
+    sheet(t_(view.words ? "list_w" : "list"), `<ul class="rows">${view.items.map(s => `<li><button class="row${s.id === view.sel ? " on" : ""}" data-pick="${s.id}"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></span>${done.has(s.id) ? `<span class="ck">${I.check}</span>` : ""}</button><button class="ib say" data-say="${aud(s)}" aria-label="${t_("play")}">${I.speaker}</button></li>`).join("")}</ul>`);
     const on = $(".sheet .row.on"); if (on) on.scrollIntoView({ block: "center" });
   }
 
@@ -459,8 +464,8 @@
   }
   function qSay(id) { qAudio.src = src(id, file()); qAudio.defaultPlaybackRate = qAudio.playbackRate = pr(); return qAudio.play().catch(() => {}); }
   function qPair(m) { // the right word, a short pause, the one chosen
-    const me = quiz.seq = {}, then = () => { qAudio.removeEventListener("ended", then); setTimeout(() => { if (quiz && quiz.seq === me) qSay(m.chose.id); }, 450); };
-    qAudio.addEventListener("ended", then); qSay(m.word.id);
+    const me = quiz.seq = {}, then = () => { qAudio.removeEventListener("ended", then); setTimeout(() => { if (quiz && quiz.seq === me) qSay(aud(m.chose)); }, 450); };
+    qAudio.addEventListener("ended", then); qSay(aud(m.word));
   }
   const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   let quiz = null;
@@ -468,7 +473,7 @@
   qAudio.addEventListener("ended", () => qPlay(false));
   qAudio.addEventListener("pause", () => qPlay(false));
   function qPlay(on) { const b = $(".quiz .play .ic"); if (b) b.innerHTML = on ? I.pause : I.play; }
-  function quizSay() { if (!quiz || quiz.n >= ROUND && quiz.got === null) return; quiz.seq = null; qAudio.src = src(quiz.word.id, file()); qAudio.defaultPlaybackRate = qAudio.playbackRate = pr(); qAudio.play().then(() => qPlay(true)).catch(() => {}); }
+  function quizSay() { if (!quiz || quiz.n >= ROUND && quiz.got === null) return; quiz.seq = null; qAudio.src = src(aud(quiz.word), file()); qAudio.defaultPlaybackRate = qAudio.playbackRate = pr(); qAudio.play().then(() => qPlay(true)).catch(() => {}); }
   function quizNext(say) {
     if (quiz.n >= ROUND) return quizEnd();
     quiz.k++; if (quiz.k && quiz.k % quiz.order.length === 0) shuffle(quiz.order);
@@ -478,7 +483,7 @@
   }
   function quizScore() { $(".q-score").textContent = quiz.n ? t_("q_score", { a: quiz.right, b: quiz.n }) : ""; }
   function quizPick(i) {
-    if (quiz.got !== null) { quiz.seq = null; qSay(quiz.set[i].id); return; } // answered: hear each word to compare
+    if (quiz.got !== null) { quiz.seq = null; qSay(aud(quiz.set[i])); return; } // answered: hear each word to compare
     const w = quiz.set[i], ok = w === quiz.word; quiz.got = i; quiz.n++; if (ok) quiz.right++; else quiz.miss.push({ si: quiz.order[quiz.k % quiz.order.length], word: quiz.word, chose: w });
     qDraw();
   }
@@ -514,7 +519,8 @@
     ["hg_v", "ㅏ a 아,ㅑ ya 야,ㅓ eo 어,ㅕ yeo 여,ㅗ o 오,ㅛ yo 요,ㅜ u 우,ㅠ yu 유,ㅡ eu 으,ㅣ i 이"],
     ["hg_w", "ㅐ ae 애,ㅒ yae 얘,ㅔ e 에,ㅖ ye 예,ㅘ wa 와,ㅙ wae 왜,ㅚ oe 외,ㅝ wo 워,ㅞ we 웨,ㅟ wi 위,ㅢ ui 의"],
   ].map(([k, l]) => [k, l.split(",").map(x => x.split(" "))]);
-  const hgId = syl => "h" + syl.charCodeAt(0).toString(16); // its recording: audio/w/hac00_normal.mp3 for 가
+  // the recording of one syllable: audio/w/hac00_normal.mp3 for 가. Only the first letter counts, so a word (안녕, 감사) names its recording in the data instead
+  const hgId = syl => "h" + syl.charCodeAt(0).toString(16);
   function hangul() {
     app.innerHTML = `${subTop("#/", t_("hangul_t"))}<div class="hg">${HANGUL.map(([k, l]) => `<h2 class="sec">${t_(k)}</h2>
       <div class="hg-g">${l.map(([j, r, s]) => `<button data-say="${hgId(s)}" aria-label="${j} ${r}"><b lang="ko">${j}</b><small>${r}</small></button>`).join("")}</div>`).join("")}</div>`;
@@ -522,8 +528,27 @@
 
   /* ---------- progress to a file and back: what is kept in this browser, not the recordings ---------- */
   const mine = () => { const o = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("hanam.")) o[k.slice(6)] = localStorage.getItem(k); } } catch {} return o; };
+  // the file's form: 2 leaves out micok, which belongs to this phone (whether its microphone was explained and allowed)
+  const FORMAT = 2, OWN = ["micok"];
+  // what a file may put back, each value checked: ids must still exist, choices must be ones the app knows. Anything else in the file is left out
+  const isDay = x => /^\d{4}-\d{2}-\d{2}$/.test(x), isSent = x => C.sentences.some(s => s.id === x), isItem = x => isSent(x) || PAIRS.some(p => wordsOf(p).some(w => w.id === x));
+  const idList = ok => v => { const a = JSON.parse(v); return Array.isArray(a) ? JSON.stringify([...new Set(a.filter(ok))]) : null; };
+  const byKey = (ok, keep) => v => { const o = JSON.parse(v), r = {}; if (!o || typeof o !== "object" || Array.isArray(o)) return null; for (const [k, x] of Object.entries(o)) if (ok(k) && Array.isArray(x)) { const y = keep(k, x); if (y.length) r[k] = y; } return JSON.stringify(r); };
+  const pairOf = id => PAIRS.find(p => p.id === id), one = (...a) => v => a.includes(v) ? v : null;
+  const KEEP = {
+    lang: v => LANGS.some(l => l.code === v) ? v : null,
+    done: idList(isItem), fav: idList(isSent), again: idList(isSent),
+    log: byKey(isDay, (k, a) => [...new Set(a.filter(isItem))]),
+    last: v => isSent(+v) ? String(+v) : null,
+    guided: one("1"), remasked: one("1"), "show.tr": one("0", "1"), "show.rom": one("0", "1"), "show.read": one("0", "1"),
+    rate: v => RATES.includes(+v) ? v : null, goalday: v => isDay(v) ? v : null,
+    qmiss: byKey(pairOf, (k, a) => a.filter(i => Number.isInteger(i) && i >= 0 && i < pairOf(k).sets.length)),
+    qres: byKey(pairOf, (k, a) => a.filter(x => Array.isArray(x) && x.length === 3 && isDay(x[0]) && Number.isInteger(x[1]) && Number.isInteger(x[2])).slice(-20)),
+  };
+  const checked = data => { const o = {}; for (const [k, v] of Object.entries(data)) { if (typeof v !== "string" || !KEEP[k]) continue; try { const x = KEEP[k](v); if (x !== null) o[k] = x; } catch {} } return o; };
   function exportProgress() {
-    const json = JSON.stringify({ app: "han-eum", v: 1, at: new Date().toISOString(), data: mine() }), name = `HanEum_progress_${day()}.json`;
+    const data = mine(); for (const k of OWN) delete data[k];
+    const json = JSON.stringify({ app: "han-eum", v: FORMAT, at: new Date().toISOString(), data }), name = `HanEum_progress_${day()}.json`;
     if (NATIVE && NATIVE.saveFile) { NATIVE.saveFile(json, name); return; }
     if (NATIVE && NATIVE.share) { NATIVE.share(btoa(unescape(encodeURIComponent(json))), "application/json", name, ""); return; } // the app before 1.4
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([json], { type: "application/json" })); a.download = name; document.body.append(a); a.click(); a.remove();
@@ -531,9 +556,10 @@
   }
   async function importProgress(f) {
     let d; try { d = JSON.parse(await f.text()); } catch { return; }
-    if (!d || d.app !== "han-eum" || !d.data || typeof d.data !== "object") return;
+    if (!d || d.app !== "han-eum" || !Number.isInteger(d.v) || d.v < 1 || !d.data || typeof d.data !== "object") return;
+    const data = checked(d.data); // a file from before form 2 may hold micok: this phone keeps its own
     askOk(t_("imp_q"), t_("imp"), () => {
-      try { for (const k of Object.keys(mine())) localStorage.removeItem("hanam." + k); for (const [k, v] of Object.entries(d.data)) if (typeof v === "string") localStorage.setItem("hanam." + k, v); } catch {}
+      try { for (const k of Object.keys(mine())) if (!OWN.includes(k)) localStorage.removeItem("hanam." + k); for (const [k, v] of Object.entries(data)) localStorage.setItem("hanam." + k, v); } catch {}
       location.replace(location.pathname + location.search);
     });
   }
@@ -663,7 +689,7 @@
     const [, a, b, c] = h.slice(1).split("/"), favs = a === "fav" ? store.get("fav").slice().reverse().map(id => C.sentences.find(s => s.id === id)).filter(Boolean) : [];
     view = null; let nav = "home", bare = true;
     if (a === "c" && C.cats.some(x => x.id === b)) { const k = C.cats.find(x => x.id === b); study({ title: esc(k.tr), items: byCat(b), base: `#/c/${b}`, back: `#/g/${k.group}`, sel: +c, cat: b, guide: guideId }); guideId = null; }
-    else if (a === "review" && reviewSet().length) study({ title: t_("q_review"), items: reviewSet().map(id => C.sentences.find(s => s.id === id)), base: "#/review", back: "#/", sel: +b, hide: true });
+    else if (a === "review" && reviewSet().length) study({ title: t_("q_review"), items: reviewSet().map(id => C.sentences.find(s => s.id === id)), base: "#/review", back: "#/", sel: +b, hide: true, inOrder: true });
     else if (a === "hangul") hangul();
     else if (favs.length) study({ title: t_("nav_saved"), items: favs, base: "#/fav", back: "#/saved", sel: +b });
     else if (a === "am" && b) amView(b, c);
@@ -727,7 +753,7 @@
   /* ---------- audio + waveform ---------- */
   const audio = new Audio();
   let loaded = ""; // file now in the shared audio element
-  const curUrl = () => view ? src(view.sel, file()) : "";
+  const curUrl = () => { if (!view) return ""; const s = view.items.find(x => x.id === view.sel); return src(s ? aud(s) : view.sel, file()); };
   const dur = () => loaded === curUrl() && isFinite(audio.duration) && audio.duration ? audio.duration : wave ? wave.dur : 0;
   function setPlay(on) { const b = $(".detail .play"); if (b && !b.classList.contains("gap")) b.querySelector(".ic").innerHTML = on ? I.pause : I.play; }
   function stopAll() { audio.pause(); loaded = ""; setPlay(false); }
@@ -893,11 +919,15 @@
   let rec = null; // {mr, id}
   async function toggleRec() {
     if (rec) { rec.mr.stop(); return; }
+    const v = view, id = view.sel;
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
     catch { if (!NATIVE) alert(t_("no_mic")); return; } // the app explains it itself
+    ls.set("micok", "1"); // the microphone is allowed: no need to explain it again
+    // while the phone asked, the learner moved to another sentence or page, or a second tap already started recording
+    if (view !== v || view.sel !== id || rec) { stream.getTracks().forEach(t => t.stop()); return; }
     contStop(); stopAll(); stopMine();
-    const id = view.sel, chunks = []; view.judge = null;
+    const chunks = []; view.judge = null;
     let mr; try { mr = new MediaRecorder(stream, { audioBitsPerSecond: 48000 }); } catch { mr = new MediaRecorder(stream); }
     mr.ondataavailable = e => chunks.push(e.data);
     mr.onstop = async () => {
@@ -912,23 +942,23 @@
     clock();
   }
   function stopRec() { if (rec && rec.mr.state === "recording") rec.mr.stop(); }
-  // my recording plays through Web Audio, from where my voice starts to where it ends
+  // my recording plays through Web Audio, from where my voice starts to where it ends; true once it played to its end
   let actx = null, mineSrc = null, mineT0 = 0, mineAt = -1, mineRaf = 0;
   function playMine(t) {
     return new Promise(res => {
       stopAll(); stopMine();
-      if (!t || !t.buf) return res();
+      if (!t || !t.buf || !t.shape) return res(false);
       actx = actx || new (window.AudioContext || window.webkitAudioContext)();
       actx.resume();
       const s = actx.createBufferSource(), { a, b } = t.shape;
       s.buffer = t.buf; s.connect(actx.destination);
-      s.onended = () => { if (mineSrc === s) { mineSrc = null; mineAt = -1; paint(); } res(); };
+      s.onended = () => { if (mineSrc === s) { mineSrc = null; mineAt = -1; paint(); } res(!s.cut); };
       s.start(0, a, b - a); mineSrc = s; mineT0 = actx.currentTime; mineAt = 0;
       const step = () => { if (mineSrc !== s) return; mineAt = actx.currentTime - mineT0; paint(); mineRaf = requestAnimationFrame(step); };
       step();
     });
   }
-  function stopMine() { cancelAnimationFrame(mineRaf); if (mineSrc) { const s = mineSrc; mineSrc = null; try { s.stop(); } catch {} } mineAt = -1; }
+  function stopMine() { cancelAnimationFrame(mineRaf); if (mineSrc) { const s = mineSrc; mineSrc = null; s.cut = true; try { s.stop(); } catch {} } mineAt = -1; }
   function playSample() { // the sample once from the start, for comparing
     return new Promise(res => {
       stopMine(); ensure(); audio.loop = false; audio.currentTime = 0;
@@ -1025,20 +1055,26 @@
       case "hide": // in review only for this visit; elsewhere kept for the next sentences
         view.hide = !view.hide; if (view.base !== "#/review") opt.hide = view.hide;
         t.setAttribute("aria-pressed", view.hide); t.innerHTML = view.hide ? I.eyeOff : I.eye; renderDetail(); prepTake(); break;
-      case "deltake": { const tk = take(); if (tk) askOk(t_("del_take_q"), t_("delete"), async () => { stopMine(); await recs.del(tk.k); if (view && view.sel === id) loadTakes(id); }); break; }
+      case "deltake": { const tk = take(); if (tk) askOk(t_("del_take_q"), t_("delete"), async () => { stopMine(); await recs.del(tk.k); if (view && view.sel === id) { view.judge = null; loadTakes(id); } }); break; }
       case "loop": opt.loop = !opt.loop; if (opt.loop && opt.cont) { opt.cont = false; contStop(); } audio.loop = opt.loop; modes(); break;
       case "cont": opt.cont = !opt.cont; if (opt.cont) { opt.loop = false; audio.loop = false; } else contStop(); modes(); break;
-      case "fav": { const v = store.toggle("fav", id); t.classList.toggle("on", v); t.setAttribute("aria-pressed", v); break; }
+      case "fav": { const v = store.toggle("fav", id); rev = null; t.classList.toggle("on", v); t.setAttribute("aria-pressed", v); break; }
       case "done": if (store.get("done").includes(id)) setDone(id, false); else markDone(id); renderRec(); break;
       case "j0": case "j1": view.judge = null; judge(id, t.dataset.act === "j1"); renderRec(); break;
       case "prev": if (i > 0) select(view.items[i - 1].id); break;
       case "next": if (i < view.items.length - 1) select(view.items[i + 1].id); break;
       case "rec": // before the very first recording, what it is for, ahead of the phone's microphone question
-        if (!rec && !demo && !ls.get("micok")) { askOk(t_("mic_why"), t_("step_2"), () => { ls.set("micok", "1"); toggleRec(); }); break; }
+        // its button has words of its own, so renaming the steps leaves it as it is; marked seen once the microphone is allowed (toggleRec)
+        if (!rec && !demo && !ls.get("micok")) { askOk(t_("mic_why"), t_(T.ui.mic_ok ? "mic_ok" : "step_2"), toggleRec); break; }
         toggleRec(); break;
       case "mine": contStop(); if (mineSrc) { stopMine(); paint(); } else playMine(take()); break;
-      case "compare": contStop(); (async () => { const tk = take(); if (await playSample() && view && view.sel === id && take() === tk) { await new Promise(r => setTimeout(r, 450)); if (view && view.sel === id && take() === tk && audio.paused) await playMine(tk); else return;
-          if (view && view.sel === id && take() === tk) { view.judge = id; renderRec(); guideStep(4); } } })(); break; // a short pause between the two, then the question
+      case "compare": contStop(); (async () => { // the sample, a short pause, my recording; the question only once both were heard to the end
+          const tk = take(), same = () => view && view.sel === id && take() === tk;
+          if (tk && !tk.buf) await prepTake();
+          if (!same() || !await playSample() || !same()) return;
+          await new Promise(r => setTimeout(r, 450));
+          if (!same() || !audio.paused || !await playMine(tk) || !same()) return;
+          view.judge = id; renderRec(); guideStep(4); })(); break;
       case "send": send(); break;
     }
   });
@@ -1047,7 +1083,7 @@
     if (el.matches("[data-srate]")) { setRate(+el.value); return; }
     if (el.matches("[data-impf]")) { if (el.files[0]) importProgress(el.files[0]); return; }
     if (el.matches("[data-qrate]")) { setRate(+el.value); quizSay(); return; }
-    if (el.matches("[data-take]")) { stopMine(); picked = +el.value; renderRec(); prepTake(); return; }
+    if (el.matches("[data-take]")) { stopMine(); picked = +el.value; if (view) view.judge = null; renderRec(); prepTake(); return; } // another take: compare it again before judging
     if (el.matches("[data-rate]") && view) {
       const was = file(), playing = loaded && !audio.paused;
       setRate(+el.value);
