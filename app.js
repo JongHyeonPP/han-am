@@ -349,8 +349,8 @@
     const d = $(".detail"); d.classList.remove("has");
     d.innerHTML = `<p class="nth"><span>${t_(view.words ? "word_n" : "sentence_n", { a: i + 1, b: view.items.length })}</span></p>
       <div class="say-it">${/(니다|니까)[.?!]?$/.test(s.ko) && !view.words ? `<span class="badge">${t_("formal")}</span>` : ""}
-      <div class="ko" lang="ko" style="--fs:${koSize(s.ko)}px">${esc(s.ko)}</div>${hid ? "" : `${show.tr ? `<div class="tr">${esc(s.tr)}</div>` : ""}<div class="sound" lang="ko">${soundMarked(s)}</div>`}
-      ${rd ? `<div class="rd">${esc(s.read)}${help}</div>` : ""}${!hid && show.rom ? `<div class="rd rom"><i>${esc(s.rom)}</i>${rd ? "" : help}</div>` : ""}</div>
+      <div class="ko" lang="ko" style="--fs:${koSize(s.ko)}px">${esc(s.ko)}</div>${hid ? "" : `${show.tr ? `<div class="tr">${esc(s.tr)}</div>` : ""}${sameSound(s) ? "" : `<div class="sound" lang="ko">${soundMarked(s)}</div>`}`}
+      ${rd ? `<div class="rd">${esc(s.read)}${help}</div>` : ""}${!hid && show.rom ? `<div class="rd rom"><i>${esc(s.rom_syl || s.rom)}</i>${rd ? "" : help}</div>` : ""}</div>
       <div class="sounds"><div class="snd"><div class="snd-h" hidden><b>${t_("original")}</b><span class="r2"></span></div>${player()}</div>
         <div class="snd mine" hidden><div class="snd-h"><b>${t_("my_voice")}</b><span class="tk"></span></div>
           <div class="player"><button class="play me-p" data-act="mine" aria-label="${t_("my_voice")}"><span class="ic">${I.play}</span></button><div class="wave me" aria-hidden="true"><canvas></canvas></div><span class="time me-t"></span></div></div></div>
@@ -369,6 +369,9 @@
       return n.map(([a, b, c]) => String.fromCharCode(0xAC00 + a * 588 + b * 28 + c));
     });
   }
+  // the sound spelling is left out when it is the sentence itself, syllable for syllable (brackets and marks aside)
+  // no red letters is not the test: 한국어를 배워요 [한구거를 배워요] has none and the carrying over still matters
+  const sameSound = s => s.sound.replace(/[^가-힣]/g, "") === s.ko.replace(/[^가-힣]/g, "");
   function soundMarked(s) {
     const ko = linked(s.ko); let i = 0;
     return [...s.sound].map(c => { if (c < "가" || c > "힣") return esc(c); const same = ko[i++] === c; return same ? c : `<b class="chg">${c}</b>`; }).join("");
@@ -455,7 +458,7 @@
   function qDraw() { // the word on screen, answered or not, or the round's result
     if (quiz.done) return qResult();
     const i = quiz.got, ok = i !== null && quiz.set[i] === quiz.word;
-    $(".q-ch").innerHTML = quiz.set.map((w, k) => `<button data-qpick="${k}"${i === null ? "" : ` class="${w === quiz.word ? "right" : k === i ? "wrong" : ""}" aria-label="${t_("play")}: ${esc(w.ko)}"`}><span class="ko" lang="ko">${esc(w.ko)}</span>${show.read && w.read ? `<span class="rd">${esc(w.read)}</span>` : show.rom ? `<span class="rd">${esc(w.rom)}</span>` : ""}<span class="tr">${esc(w.tr)}</span>${i === null ? "" : `<i class="q-say">${I.speaker}</i>`}</button>`).join("");
+    $(".q-ch").innerHTML = quiz.set.map((w, k) => `<button data-qpick="${k}"${i === null ? "" : ` class="${w === quiz.word ? "right" : k === i ? "wrong" : ""}" aria-label="${t_("play")}: ${esc(w.ko)}"`}><span class="ko" lang="ko">${esc(w.ko)}</span>${show.read && w.read ? `<span class="rd">${esc(w.read)}</span>` : show.rom ? `<span class="rd">${esc(w.rom_syl || w.rom)}</span>` : ""}<span class="tr">${esc(w.tr)}</span>${i === null ? "" : `<i class="q-say">${I.speaker}</i>`}</button>`).join("");
     $(".q-ch").classList.toggle("answered", i !== null);
     $(".q-res").innerHTML = i === null ? "" : ok ? t_("q_right") : t_("q_wrong", { w: `<b lang="ko">${esc(quiz.word.ko)}</b>` });
     $(".q-res").className = "q-res" + (i === null ? "" : ok ? " ok" : " no");
