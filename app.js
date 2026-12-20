@@ -383,10 +383,10 @@
         : `<button class="btn" data-act="rec">${I.mic}${t_("record")}</button>`}</div>${judgeBox(has && !on)}${has && !on ? askLink("ask_rec") : ""}${topicDone(i)}
       <div class="d-nav"><button data-act="prev"${i ? "" : " disabled"}>${I.back}${t_("prev")}</button><button class="done${done ? " on" : ""}" data-act="done" role="checkbox" aria-checked="${done}"><i>${I.check}</i>${t_("practiced")}</button><button data-act="next"${i < view.items.length - 1 ? "" : " disabled"}>${t_("next")}${I.fwd}</button></div>`;
   }
-  // after comparing: did it sound the same? asked about the red letters when the sentence has some
+  // after comparing: did it sound the same? asked about the red letters when the sentence has some and they are on screen (hidden hints hide them)
   function judgeBox(can) {
     if (!can || view.judge !== view.sel) return "";
-    const s = view.items.find(x => x.id === view.sel), red = soundMarked(s).includes("chg");
+    const s = view.items.find(x => x.id === view.sel), red = !view.hide && soundMarked(s).includes("chg");
     return `<div class="judge"><p>${t_(red ? "j_red" : "j_q")}</p><div><button class="btn line" data-act="j0">${t_("j_not")}</button><button class="btn" data-act="j1">${t_("j_same")}</button></div></div>`;
   }
   // the last sentence of a topic with every one practised: on to the next topic that has one left
