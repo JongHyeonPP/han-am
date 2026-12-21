@@ -23,6 +23,9 @@
   // First steps: twelve sentences in three groups. Five of them are in no topic and come apart from the others, which go by topic
   const FIRST = C.first || { groups: [], sentences: [] }, FS_ALL = FIRST.groups.flatMap(g => g.s);
   const TOPICS = C.sentences, SENTS = [...TOPICS, ...FIRST.sentences], sent = id => SENTS.find(s => s.id === id);
+  // Learn Hangul: five steps for those who cannot read the letters yet. Its syllables and words have ids of their own (hg-...), so they never count as sentences
+  const HG = C.hangul || { items: [], letters: ["", ""], check: [], steps: [] };
+  let STEPS = []; // the five, once their texts are there (useLang)
   const LANGS = [...document.querySelectorAll("link[data-lang]")].map(l => ({ code: l.dataset.lang, name: l.title, src: l.getAttribute("href") }));
   const EN = LANGS.find(l => l.code === "en");
   const here = () => location.hash.length > 1 ? location.hash : "#/"; // the page's address, home when there is none
@@ -51,7 +54,7 @@
     document.head.append(t);
   });
   // a language comes by itself, so its file can be older or newer than the content and this code: English stands in for what it lacks
-  const lacks = L => [["s", SENTS], ["pairs", C.pairs], ["w", C.pairs.flatMap(p => p.sets.flat())], ["groups", C.groups], ["cats", C.cats]].some(([k, l]) => l.some(x => !(L[k] || {})[x.id]));
+  const lacks = L => [["s", SENTS], ["pairs", C.pairs], ["w", C.pairs.flatMap(p => p.sets.flat())], ["groups", C.groups], ["cats", C.cats], ["hg", HG.steps.map(x => ({ id: x.n }))]].some(([k, l]) => l.some(x => !(L[k] || {})[x.id]));
   async function ready(l) { // the language, downloaded first when the app does not have it, and English beside it where it is needed
     if (!langs[l.code] && !onPhone(l)) await fetchLang(l);
     const en = FETCHES && l !== EN ? loadLang(EN).catch(() => {}) : null, L = await loadLang(l);
@@ -70,6 +73,8 @@
     // sit: the situation a sentence is said in; act: the one thing to do when saying it; judge: the question about it after comparing; nl: the letters new in it (only some sentences have them)
     for (const x of SENTS) { const [tr = "", tip = "", read = ""] = word("s", x.id) || []; Object.assign(x, { tr, tip, read }); for (const k of ["sit", "act", "judge", "nl"]) x[k] = word(k, x.id) || ""; }
     for (const p of C.pairs) { [p.tr = p.ko, p.tip = ""] = word("pairs", p.id) || []; for (const w of p.sets.flat()) { const [tr = "", , read = ""] = word("w", w.id) || []; w.tr = tr; w.read = read; } }
+    STEPS = HG.steps.every(x => word("hg", x.n)) ? HG.steps : []; // both files can be older than this page: then without them
+    for (const x of HG.items) x.read = word("hgr", x.id) || "";
     for (const g of C.groups) g.tr = word("groups", g.id) || g.ko;
     for (const c of C.cats) c.tr = (word("cats", c.id) || c.ko).replace(/ · /g, "\u00a0· "); // a line never starts with the dot
     Object.assign(show, { tr: ls.get("show.tr") !== "0", rom: ls.get("show.rom") ? ls.get("show.rom") === "1" : !T.read, read: T.read && ls.get("show.read") !== "0" });
@@ -83,7 +88,7 @@
   const fmtD = t => fmt(t > 0 ? Math.max(1, Math.round(t)) : 0); // a whole length, rounded
   // for search: no Vietnamese marks, and no dots between syllables, so a romanization copied as a·ni·yo finds aniyo
   const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").replace(/[·‧・]/g, "").toLowerCase().normalize("NFC");
-  const AV = "49610840"; // version of the audio folder, filled in by .githooks/stamp.js
+  const AV = "c3120e7e"; // version of the audio folder, filled in by .githooks/stamp.js
   const src = (id, speed) => typeof id === "string" ? `audio/w/${id}_${speed}.mp3?v=${AV}` : `audio/${String(id).padStart(3, "0")}_${speed}.mp3?v=${AV}`;
   const pid = v => /^\d+$/.test(v) ? +v : v; // ids in the page: numbers for sentences, w001 for words
   // the recording an item plays: its own id, unless it names another (an item learned under one id can use a sound recorded for another)
@@ -210,9 +215,10 @@
     for (const c of [...C.cats.slice(k + 1), ...C.cats.slice(0, k)]) { const s = byCat(c.id).find(s => !done.has(s.id)); if (s) return s; }
     return cur;
   }
-  // where to go on: First steps while that course is followed, else from the last sentence opened in a topic, else the first topic
+  // where to go on: Learn Hangul or First steps while that course is followed, else from the last sentence opened in a topic, else the first topic
   function goOn() {
-    if (course()) return { s: sent(fsUp()), href: `#/first/${fsUp()}`, on: true };
+    if (course() === "hangul") return { href: `#/learn/${hUp()}`, on: hBegun() };
+    if (course() === "first") return { s: sent(fsUp()), href: `#/first/${fsUp()}`, on: true };
     const last = demo ? (qs.has("new") ? 0 : 5) : +ls.get("last"), cur = TOPICS.find(x => x.id === last), s = cur ? nextUp(cur) : byCat(C.cats[0].id)[0];
     return { s, href: cur ? at(s) : `#/c/${s.cat}`, on: !!cur };
   }
@@ -229,38 +235,41 @@
     return rev.ids;
   }
   function home() {
-    const go = goOn(), fs = course(), l = log.get();
+    const go = goOn(), hc = course() === "hangul", fs = course() === "first", l = log.get(), r = hgl();
     // a sentence a day from the everyday groups (the others often need their topic to make sense), short enough for one line;
-    // in First steps one of its own: practised on an earlier day, or the first that was not
+    // in First steps one of its own: practised on an earlier day, or the first that was not; in Learn Hangul one that a step gone through taught, none before that
     const early = id => Object.keys(l).some(k => k < day() && l[k].includes(id));
-    const pool = fs ? [...FS_ALL.filter(early), FS_ALL.find(id => !early(id))].filter(Boolean).map(sent) : TOPICS.filter(x => ["basic", "life"].includes(C.cats.find(c => c.id === x.cat).group) && x.ko.length <= 12);
-    const s = demo ? sent(321) : pool[Math.floor(Date.parse(day()) / 864e5) * 37 % pool.length], sHref = fs ? `#/free/${s.id}` : at(s), on = store.get("fav").includes(s.id);
-    const cat = C.cats.find(c => c.id === go.s.cat), list = cat ? byCat(cat.id) : [], nDone = countDone(list); // the topic to go on with; First steps shows its own progress on its card
+    const pool = hc ? STEPS.filter(x => r.done[x.n]).flatMap(x => x.s).map(sent) : fs ? [...FS_ALL.filter(early), FS_ALL.find(id => !early(id))].filter(Boolean).map(sent) : TOPICS.filter(x => ["basic", "life"].includes(C.cats.find(c => c.id === x.cat).group) && x.ko.length <= 12);
+    const s = demo ? sent(321) : pool[Math.floor(Date.parse(day()) / 864e5) * 37 % pool.length], sHref = !s ? go.href : hc || fs ? `#/free/${s.id}` : at(s), on = s && store.get("fav").includes(s.id);
+    // the bar under the button: the topic to go on with, or the steps of Learn Hangul; First steps shows its own progress on its card
+    const cat = go.s && C.cats.find(c => c.id === go.s.cat), list = cat ? byCat(cat.id) : [], nDone = hc ? hDone() : countDone(list), nAll = hc ? STEPS.length : list.length;
+    const hToday = r.days[day()] || []; // the steps of Learn Hangul finished today, beside the sentences: they fill no blossom
     const today = Math.min(sentOnly(log.get()[day()]).length, 999), lit = Math.min(today, GOAL);
     const img = (a, id) => (a.find(x => x.id === id) || {}).img;
     const pic = (href, src, text) => `<a href="${href}"><span>${src ? `<img src="${src}" alt="">` : ""}</span><b>${text}</b></a>`;
     // quick practice: the quiz goes to the first contrast not finished yet; review, with nothing to review, to today's phrase
     const pair = PAIRS.find(p => countDone(wordsOf(p)) < wordsOf(p).length) || PAIRS[0];
-    const quick = [["hangul", "#/hangul", I.hangul], ["listen", `#/am/${pair.id}`, I.quiz], ["sounds", "#/practice/sounds", I.wave], ["review", reviewSet().length ? "#/review" : sHref, I.cards]];
-    view = { items: [s], base: "", sel: s.id, p: 0, mini: true };
+    const quick = [["hangul", STEPS.length ? "#/learn" : "#/hangul", I.hangul], ["listen", `#/am/${pair.id}`, I.quiz], ["sounds", "#/practice/sounds", I.wave], ["review", reviewSet().length ? "#/review" : sHref, I.cards]];
+    view = s ? { items: [s], base: "", sel: s.id, p: 0, mini: true } : null;
     app.innerHTML = `
       <section class="hero"><img class="h-art" src="${$("link[data-hero]").getAttribute("href")}" alt="">
         <h1 lang="ko">안녕하세요!</h1>
-        <p class="h-now">${fs ? t_("fs") : esc(parts(cat.tr))}</p>
+        <p class="h-now">${hc ? t_("lh") : fs ? t_("fs") : esc(parts(cat.tr))}</p>
         <div class="goal" role="img" aria-label="${t_("goal_aria", { n: today, m: GOAL })}"><span>${t_("fs_goal", { n: lit, m: GOAL })}</span>
           <span class="plums">${Array.from({ length: GOAL }, (_, i) => plum(i < lit)).join("")}</span></div>
+        ${hToday.length ? `<p class="h-hg">${I.check}${hToday.length > 1 ? t_("lh_todays", { n: hToday.length }) : t_("lh_today", { n: hToday[0] })}</p>` : ""}
         <div class="h-cta"><a class="btn h-go" href="${go.href}">${t_(go.on ? "continue" : "start")}${I.arrow}</a>
-          ${fs ? "" : `<span class="bar h-bar" role="img" aria-label="${t_("topic_aria", { t: esc(cat.tr), n: nDone, m: list.length })}"><i style="width:${nDone / list.length * 100}%"></i></span><small class="h-n" aria-hidden="true">${t_("fs_n", { a: nDone, b: list.length })}</small>`}</div></section>
+          ${fs ? "" : `<span class="bar h-bar" role="img" aria-label="${hc ? `${t_("lh")}: ${t_("lh_n", { a: nDone, b: nAll })}` : t_("topic_aria", { t: esc(cat.tr), n: nDone, m: nAll })}"><i style="width:${nDone / nAll * 100}%"></i></span><small class="h-n" aria-hidden="true">${t_(hc ? "lh_n" : "fs_n", { a: nDone, b: nAll })}</small>`}</div></section>
       <div class="surface">
-        ${fs ? fsCard(go.s.id) : FS_ALL.length && !demo && !ls.get("first") ? fsNew() : ""}
+        ${fs ? fsCard(go.s.id) : !hc && FS_ALL.length && !demo && !ls.get("first") ? fsNew() : ""}
         <h2 class="h2s">${t_("quick")}</h2>
         <div class="quick">${quick.map(([k, href, ic]) => `<a class="q-${k}" href="${href}"><span>${ic}</span>${t_("q_" + k)}</a>`).join("")}</div>
-        <section class="today detail"><a class="t-txt" href="${sHref}"><small>${t_("phrase")}</small><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></a>
-          <div class="t-act"><button class="ib mark${on ? " on" : ""}" data-act="fav" aria-label="${t_("save")}" aria-pressed="${on}">${I.mark}</button>${playBtn()}</div></section>
+        ${s ? `<section class="today detail"><a class="t-txt" href="${sHref}"><small>${t_("phrase")}</small><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></a>
+          <div class="t-act"><button class="ib mark${on ? " on" : ""}" data-act="fav" aria-label="${t_("save")}" aria-pressed="${on}">${I.mark}</button>${playBtn()}</div></section>` : ""}
         <div class="h-h"><h2 class="h2s">${t_("by_topic_home")}</h2><a href="#/practice">${t_("view_all")}${I.fwd}</a></div>
         <div class="h-pics">${pic("#/c/greeting", img(C.cats, "greeting"), t_("h_greet"))}${pic("#/c/food", img(C.cats, "food"), t_("h_food"))}${pic("#/g/travel", img(C.groups, "travel"), t_("h_travel"))}</div>
       </div>`;
-    loadWave();
+    if (s) loadWave();
   }
 
 
@@ -269,10 +278,11 @@
     const all = TOPICS, n = countDone(all);
     const pairRow = p => { const w = wordsOf(p); return `<a href="#/am/${p.id}"><span class="g-am" lang="ko">${glyph(p.title)}</span><span class="g-t"><b>${esc(p.tr)}</b></span><em>${countDone(w)}/${w.length}</em>${I.fwd}</a>`; };
     const groupRow = g => `<a href="#/g/${g.id}"><span class="g-pic">${g.img ? `<img src="${g.img}" alt="">` : ""}</span><span class="g-t"><b>${esc(g.tr)}</b><small><span lang="ko">${esc(g.ko)}</span> · ${t_("n_lessons", { n: C.cats.filter(c => c.group === g.id).length })}</small></span><em>${(l => `${countDone(l)}/${l.length}`)(TOPICS.filter(s => C.cats.find(c => c.id === s.cat).group === g.id))}</em>${I.fwd}</a>`;
+    const courseRow = (href, c, ic, name, about, a, b) => b ? `<a href="${href}"><span class="g-pic q-${c}"><span>${ic}</span></span><span class="g-t"><b>${t_(name)}</b><small>${t_(about)}</small></span><em>${a}/${b}</em>${I.fwd}</a>` : "";
     app.innerHTML = `<section class="p-head"><h1>${t_("nav_practice")}</h1><p>${t_("n_practiced", { a: n, b: all.length })}</p>${bar(n, all.length)}</section>
       ${searchBox()}
       ${tabs([["#/practice", t_("by_topic"), !sounds, I.book], ["#/practice/sounds", t_("tricky"), sounds, I.wave]])}
-      ${sounds || !FS_ALL.length ? "" : `<div class="g-list courses"><a href="#/first"><span class="g-pic q-listen"><span>${I.say}</span></span><span class="g-t"><b>${t_("fs")}</b><small>${t_("fs_row")}</small></span><em>${FS_ALL.length - fsLeft().length}/${FS_ALL.length}</em>${I.fwd}</a></div>`}
+      ${sounds ? "" : `<div class="g-list courses">${courseRow("#/learn", "hangul", I.hangul, "lh", "lh_row", hDone(), STEPS.length)}${courseRow("#/first", "listen", I.say, "fs", "fs_row", FS_ALL.length - fsLeft().length, FS_ALL.length)}</div>`}
       <div class="g-list${sounds ? " am" : ""}">${sounds ? PAIRS.map(pairRow).join("") : C.groups.map(groupRow).join("")}</div>`;
   }
   function group(id) {
@@ -310,20 +320,22 @@
     const ul = $(".rows"); if (!ul || location.hash !== "#/saved/rec") return;
     ul.innerHTML = [...by].map(([id, l]) => {
       const s = sent(id), p = !s && PAIRS.find(p => wordsOf(p).some(w => w.id === id)), w = p && wordsOf(p).find(w => w.id === id);
-      return s || w ? row(s || w, s ? at(s) : `#/am/${p.id}/${id}`, `<small>${when(l[0].t)} · ${l.length > 1 ? t_("n_takes", { n: l.length }) : t_("n_take1")}</small>`, `data-rec="${l[0].k}" aria-label="${t_("my_voice")}"`) : "";
+      const h = !s && !w && STEPS.find(x => hg(x.rec).id === id); // recorded in a step of Learn Hangul: its letters, and the step for its meaning
+      return s || w || h ? row(s || w || { ko: h.rec, tr: `${t_("lh_next", { n: h.n })} · ${hT(h.n).t}` }, s ? at(s) : w ? `#/am/${p.id}/${id}` : `#/learn/${h.n}/record`, `<small>${when(l[0].t)} · ${l.length > 1 ? t_("n_takes", { n: l.length }) : t_("n_take1")}</small>`, `data-rec="${l[0].k}" aria-label="${t_("my_voice")}"`) : "";
     }).join("") || none("rec_empty");
   }
 
   /* ---------- my learning ---------- */
   const FLOWER = `<svg viewBox="-12 -12 24 24" aria-hidden="true">${[0, 72, 144, 216, 288].map(a => `<ellipse cx="0" cy="-5.6" rx="4.3" ry="5.9" transform="rotate(${a})"/>`).join("")}<circle cx="0" cy="0" r="2.6"/></svg>`;
   function learning() {
-    const all = TOPICS, n = countDone(all), l = log.get(), words = PAIRS.flatMap(wordsOf), now = new Date();
+    const all = TOPICS, n = countDone(all), l = log.get(), hd = hgl().days, words = PAIRS.flatMap(wordsOf), now = new Date();
     const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(now); d.setDate(now.getDate() - (now.getDay() + 6) % 7 + i); return d; }); // Monday first
     const recent = [...new Set(Object.keys(l).sort().reverse().flatMap(k => l[k].slice().reverse()))].map(sent).filter(Boolean).slice(0, 5);
     const line = (href, name, list) => { const k = countDone(list); return `<a href="${href}"><b>${name}</b>${bar(k, list.length)}<i>${k}/${list.length}</i></a>`; };
     app.innerHTML = `<section class="p-head"><h1>${t_("nav_learning")}</h1><p>${t_("n_practiced", { a: n, b: all.length })}</p>${bar(n, all.length)}</section>
       <h2 class="sec">${t_("this_week")}</h2>
-      <div class="week">${week.map(d => { const k = sentOnly(l[day(d)]).length ? sentOnly(l[day(d)]) : null; return `<span class="${k ? "on" : ""}${day(d) === day() ? " now" : ""}"><small>${d.toLocaleDateString(T.code, { weekday: T.code === "vi" ? "narrow" : "short" })}</small>${FLOWER}<b>${k ? k.length : ""}</b></span>`; }).join("")}</div>
+      <div class="week">${week.map(d => { const k = sentOnly(l[day(d)]).length, h = (hd[day(d)] || []).length; // the sentences of a day, and a mark for one with a step of Learn Hangul
+        return `<span class="${k || h ? "on" : ""}${day(d) === day() ? " now" : ""}"><small>${d.toLocaleDateString(T.code, { weekday: T.code === "vi" ? "narrow" : "short" })}</small>${h ? `<i role="img" aria-label="${t_("lh_day")}">${FLOWER}<u lang="ko">가</u></i>` : FLOWER}<b>${k || ""}</b></span>`; }).join("")}</div>
       ${recent.length ? `<h2 class="sec">${t_("recent")}</h2><ul class="rows">${recent.map(s => row(s, at(s))).join("")}</ul>` : ""}
       <h2 class="sec">${t_("by_group")}</h2>
       <div class="l-g">${C.groups.map(g => { const ids = C.cats.filter(c => c.group === g.id).map(c => c.id); return line(`#/g/${g.id}`, esc(g.tr), all.filter(s => ids.includes(s.cat))); }).join("")}${line("#/practice/sounds", t_("tricky"), words)}</div>`;
@@ -333,7 +345,9 @@
   const fsRec = () => { try { return JSON.parse(ls.get("first")) || {}; } catch { return {}; } };
   const fsLeft = () => { const r = fsRec(); return FS_ALL.filter(id => !r[id]); };
   const fsNth = id => FS_ALL.indexOf(id);
-  const course = () => ls.get("course") === "first" && fsLeft().length > 0; // it is followed: "continue" goes through it
+  // the course that is followed, "hangul" or "first", or none: "continue" goes through it to its end
+  const course = () => { const c = ls.get("course"); return c === "hangul" && hLeft().length || c === "first" && fsLeft().length ? c : ""; };
+  const follow = c => { ls.set("guided", "1"); ls.set("course", c); };
   // the sentence to go on with: the one opened last or, once that has a record, the next one after it without; past the end the first one left out
   const fsUp = () => { const l = fsLeft(), i = fsNth(+ls.get("lastFirst")); return l.find(id => fsNth(id) >= i) ?? l[0]; };
   const fsDot = (ok, on) => `<span class="fd${ok ? " ok" : on ? " on" : ""}">${ok ? I.check : ""}</span>`;
@@ -351,7 +365,7 @@
   // the list: before the start it is only for looking and listening, and a tap opens the ordinary page; once started or finished, the guided one
   function fsList() {
     if (!ls.get("first")) ls.set("first", "{}");
-    const r = fsRec(), left = fsLeft(), n = FS_ALL.length - left.length, on = course(), now = on ? fsUp() : 0, kept = on || n > 0;
+    const r = fsRec(), left = fsLeft(), n = FS_ALL.length - left.length, on = course() === "first", now = on ? fsUp() : 0, kept = on || n > 0;
     const li = id => `<li><a class="row" href="#/${on || !left.length ? "first" : "free"}/${id}">${kept ? fsDot(r[id], id === now) : ""}<span class="r-t">${koTr(sent(id))}</span>${id === now ? `<span class="pill">${t_("fs_go")}</span>` : ""}</a>${id === now ? "" : sayBtn(sent(id))}</li>`;
     app.innerHTML = `${subTop("#/", t_("fs"), true)}
       ${!left.length ? `<div class="fs-did">${fsDot(true)}<span><b>${t_("fs_did")}</b><small>${t_("fs_n", { a: n, b: n })}</small></span></div><p class="fs-in">${t_("fs_redo")}</p>`
@@ -360,10 +374,12 @@
         <ul class="rows">${g.s.map(li).join("")}</ul>${g.id === "shop" ? `<p class="fs-pair">${I.say}<span>${rich(t_("fs_pair"))}</span></p>` : ""}</section>`).join("")}
       ${on ? `<button class="skip" data-fs="leave">${t_("fs_leave")}</button>` : left.length ? `<div class="dock"><div class="acts"><button class="btn" data-fs="start">${t_(n ? "fs_go" : "fs_start")}${I.arrow}</button></div></div>` : ""}`;
   }
-  const fsToList = () => { if (trail[trail.length - 2] === "#/first") history.back(); else { trail.pop(); location.replace("#/first"); } };
+  const instead = to => { trail.pop(); location.replace(to); }; // another page in the place of this one: back does not come here again
+  const toList = to => { if (trail[trail.length - 2] === to) history.back(); else instead(to); }; // to the list this page belongs to, without a second one behind it
+  const fsToList = () => toList("#/first");
 
   /* ---------- sentence practice ---------- */
-  let view = null; // {items, base, sel, p, back, title, words: difficult-sound words, mini: the card on the home page, fs: a sentence of First steps, g: its guided page and the state it is in}
+  let view = null; // {items, base, sel, p, back, title, words: difficult-sound words, mini: the card on the home page, fs: a sentence of First steps, g: its guided page and the state it is in, h: a syllable or word of Learn Hangul, recorded (with g) or read}
   const opt = { rate: 1, loop: false, cont: false }; // kept while moving between sentences
   // playback rate: 0.7 and 0.5 have their own files, slowed beforehand (WSOLA, work/.../음성_아라/make_slow_wsola.py), played as they are
   const RATES = [0.5, 0.7, 0.85, 1, 1.25], FILES = { 0.5: "half", 0.7: "slow" };
@@ -421,24 +437,29 @@
   const newLetters = ([k, text, cards]) => `<details class="nl"><summary>${I.hangul}<b>${t_("fs_nl")}</b><span lang="ko">${esc(k)}</span>${I.down}</summary>
         <div class="nl-c">${cards.map(([c, r]) => `<button data-say="${hgId(c)}"><b lang="ko">${c}</b><small>${esc(r)}</small>${I.speaker}</button>`).join("")}</div><p>${rich(text)}</p></details>`;
   const addedNote = id => `<p class="added" role="status">${I.cards}<span>${t_("fs_added", { s: `<span lang="ko">${esc(sent(id).ko)}</span>` })}</span></p>`;
+  // what stands under the Korean, as chosen in settings: the meaning, the sound spelling when it differs, the readings, and help with them
+  function under(s) {
+    const help = `<button class="rd-help" data-rules aria-label="${t_("rules_t")}">${I.help}</button>`, rd = show.read && s.read;
+    return `${show.tr && s.tr ? `<div class="tr">${esc(s.tr)}</div>` : ""}${sameSound(s) ? "" : `<div class="sound" lang="ko">${soundMarked(s)}</div>`}
+      ${rd ? `<div class="rd">${esc(s.read)}${help}</div>` : ""}${show.rom ? `<div class="rd rom"><i>${esc(s.rom_syl || s.rom)}</i>${rd ? "" : help}</div>` : ""}`;
+  }
   function renderDetail() {
     const s = view.items.find(x => x.id === view.sel), i = view.items.indexOf(s), fav = store.get("fav").includes(s.id);
     const mk = $(".s-top .mark"); if (mk) { mk.classList.toggle("on", fav); mk.setAttribute("aria-pressed", fav); }
-    const g = view.g, act = s.act ? `<p class="act-l">${I.bulb}<span>${rich(s.act)}</span></p>` : "", note = (c, a, b) => `<div class="note ${c}" role="alert" hidden>${I.alert}<span><b>${t_(a)}</b> ${t_(b)}</span></div>`;
-    const help = `<button class="rd-help" data-rules aria-label="${t_("rules_t")}">${I.help}</button>`, hid = !!view.hide, rd = !hid && show.read && s.read;
+    const g = view.g, h = view.h, act = s.act ? `<p class="act-l">${I.bulb}<span>${rich(s.act)}</span></p>` : "", note = (c, a, b) => `<div class="note ${c}" role="alert" hidden>${I.alert}<span><b>${t_(a)}</b>${h ? "" : " " + t_(b)}</span></div>`;
+    const why = g && STEPS.length && word("hgw", s.id); // a step of Learn Hangul with the letters this sentence needs, under its reason
     const d = $(".detail"); d.classList.remove("has");
-    d.innerHTML = `<p class="nth"><span>${t_(view.words ? "word_n" : "sentence_n", { a: i + 1, b: view.items.length })}</span></p>${view.added ? addedNote(view.added) : ""}
+    d.innerHTML = `${h ? "" : `<p class="nth"><span>${t_(view.words ? "word_n" : "sentence_n", { a: i + 1, b: view.items.length })}</span></p>`}${view.added ? addedNote(view.added) : ""}
       <div class="say-it">${g && s.sit ? `<p class="sit">${esc(s.sit)}</p>` : ""}${/(니다|니까)[.?!]?$/.test(s.ko) && !view.words ? `<span class="badge">${t_("formal")}</span>` : ""}
-      <div class="ko" lang="ko" style="--fs:${koSize(s.ko)}px">${esc(s.ko)}</div>${hid ? "" : `${show.tr ? `<div class="tr">${esc(s.tr)}</div>` : ""}${sameSound(s) ? "" : `<div class="sound" lang="ko">${soundMarked(s)}</div>`}`}
-      ${rd ? `<div class="rd">${esc(s.read)}${help}</div>` : ""}${!hid && show.rom ? `<div class="rd rom"><i>${esc(s.rom_syl || s.rom)}</i>${rd ? "" : help}</div>` : ""}</div>
+      <div class="ko" lang="ko" style="--fs:${koSize(s.ko)}px">${esc(s.ko)}</div>${view.hide ? "" : under(s)}</div>
       ${!act ? "" : g ? `<div class="act">${act}</div>` : `<div class="act ord">${act}<details class="why"><summary><b>${t_("fs_why")}</b>${I.down}</summary><p>${esc(s.tip)}</p></details></div>`}${g && s.nl ? newLetters(s.nl) : ""}
       <div class="sounds"><div class="snd"><div class="snd-h" hidden><b>${t_("original")}</b><span class="r2"></span></div>${player()}</div>
         <div class="snd mine" hidden><div class="snd-h"><b>${t_("my_voice")}</b><span class="tk"></span></div>
           <div class="player"><button class="play me-p" data-act="mine" aria-label="${t_("my_voice")}"><span class="ic">${I.play}</span></button><div class="wave me" aria-hidden="true"><canvas></canvas></div><span class="time me-t"></span></div>${g ? note("m-err", "fs_rec_err", "fs_rec_err2") : ""}</div></div>
       ${g ? `${note("a-err", "fs_aud_err", "fs_aud_err2")}<details class="prev-r" hidden><summary>${I.mic}<b>${t_("fs_prev_rec")}</b><em></em>${I.down}</summary><ul class="rows"></ul></details>` : ""}
-      <div class="opts"><span class="r1">${rateSel("data-rate")}</span>${g ? "</div>" : `<button data-act="loop" class="o-loop${opt.loop ? " on" : ""}" aria-pressed="${opt.loop}">${I.loop}${t_("repeat")}</button>
-        <button data-act="cont" class="o-cont${opt.cont ? " on" : ""}" aria-pressed="${opt.cont}">${I.cont}${t_("autoplay")}</button><button data-act="send" class="o-send" hidden>${I.share}${t_("share")}</button></div>`}
-      ${g ? `<details class="tip"><summary>${I.help}<b>${t_("fs_why")}</b>${I.down}</summary><p>${esc(s.tip)}</p></details><a class="freel" href="#/free/${s.id}">${t_("fs_free")}</a>`
+      ${h ? "" : `<div class="opts"><span class="r1">${rateSel("data-rate")}</span>${g ? "</div>" : `<button data-act="loop" class="o-loop${opt.loop ? " on" : ""}" aria-pressed="${opt.loop}">${I.loop}${t_("repeat")}</button>
+        <button data-act="cont" class="o-cont${opt.cont ? " on" : ""}" aria-pressed="${opt.cont}">${I.cont}${t_("autoplay")}</button><button data-act="send" class="o-send" hidden>${I.share}${t_("share")}</button></div>`}`}
+      ${h ? "" : g ? `<details class="tip"><summary>${I.help}<b>${t_("fs_why")}</b>${I.down}</summary><p>${esc(s.tip)}</p>${why ? `<a class="why-a" href="#/learn/${why[0]}">${I.hangul}<span>${rich(why[1])}</span>${I.fwd}</a>` : ""}</details><a class="freel" href="#/free/${s.id}">${t_("fs_free")}</a>`
         : s.tip && !act ? `<details class="tip" open><summary>${I.bulb}<b>${t_("tip")}</b>${I.down}</summary><p>${esc(s.tip)}</p></details>` : ""}`;
     renderRec(); loadWave(); watch();
   }
@@ -461,13 +482,15 @@
   }
   const watch = () => { ro.disconnect(); document.querySelectorAll(".detail .wave").forEach(w => ro.observe(w)); };
   function renderRec() { // everything that changes once there is a recording: the rows, the options, the buttons
-    if (!view || view.mini) return;
+    if (!view || view.mini || view.h && !view.g) return;
     const g = view.g, has = !!onTake(), on = !!rec && rec.id === view.sel, i = view.items.findIndex(s => s.id === view.sel), done = store.get("done").includes(view.sel);
     const d = $(".detail"), tip = $(".tip"); if (tip && !g && d.classList.contains("has") !== has) tip.open = !has; // folded once there is something to compare
     d.classList.toggle("has", has);
     $(".mine").hidden = $(".snd-h").hidden = !has; if (!g) $(".o-send").hidden = !has;
-    const r = $("[data-rate]").parentElement, to = $(has ? ".r2" : ".r1"); if (r.parentElement !== to) to.append(r); // one speed menu, beside the original's name or in the options
-    $(".r1").hidden = has;
+    if (!view.h) { // one speed menu, beside the original's name or in the options; a step of Learn Hangul has none
+      const r = $("[data-rate]").parentElement, to = $(has ? ".r2" : ".r1"); if (r.parentElement !== to) to.append(r);
+      $(".r1").hidden = has; if (g) $(".opts").hidden = has;
+    }
     if (has) $(".tk").innerHTML = sel("data-take", takes.map((x, k) => [x.k, t_("take_n", { n: takes.length - k })]), picked, t_("my_voice")) + `<button class="ib tk-del" data-act="deltake" aria-label="${t_("del_take")}">${I.trash}</button>`;
     if (g) { renderG(has, on); return; }
     $(".dock").innerHTML = `<div class="acts">${on ? `<button class="btn rec-on" data-act="rec">${I.stop}${t_("stop")}<span class="rec-t">0:00</span></button>`
@@ -494,33 +517,36 @@
   const G_STEP = { listen: 0, say: 1, rec: 2, cmp: 3, comparing: 3, judge: 4, done: 4 }; // the states, and how many of the four steps are ticked in each; while recording, two
   const onTake = () => !view || view.g && G_STEP[view.g] < 3 ? null : take(); // my recording when its row is on screen: a guided page starts without it, even when there are earlier ones
   let mic = null, micLeft = false; // the microphone was refused: "no", or "off" when only the phone's settings can allow it; and whether the page was left since
+  const stepLine = (names, n) => names.map((k, j) => `<li${j < n ? ' class="ok"' : j === n ? ' class="on" aria-current="step"' : ""}><i>${j < n ? I.check : j + 1}</i>${t_(k)}</li>`).join(""); // n: how many are done, the next one is on
   function renderG(has, on) { // the steps, the one thing to press now, and what steps aside for it
-    const g = view.g, i = fsNth(view.sel), s = sent(view.sel), d = $(".detail"), dock = $(".dock"), n = on ? 2 : G_STEP[g], np = n < 2, err = !!view.err, bad = has && !!take().bad;
-    $(".steps").innerHTML = ["step_1", "fs_say", "step_2", "step_3"].map((k, j) => `<li${j < n ? ' class="ok"' : j === n ? ' class="on" aria-current="step"' : ""}><i>${j < n ? I.check : j + 1}</i>${t_(k)}</li>`).join("");
+    const g = view.g, h = view.h, i = fsNth(view.sel), s = view.items.find(x => x.id === view.sel), d = $(".detail"), dock = $(".dock"), n = on ? 2 : G_STEP[g], np = n < 2, err = !!view.err, bad = has && !!take().bad;
+    if (!h) $(".steps").innerHTML = stepLine(["step_1", "fs_say", "step_2", "step_3"], n);
     // np: the original plays from the big button and its waveform only shows where it is; cpt: situation and translation make room for my row; lock: nothing else plays while recording
     for (const [c, v] of Object.entries({ np, cpt: has, lock: on })) d.classList.toggle(c, v);
     for (const el of d.querySelectorAll(".syl, .nl, .sounds, .opts, .prev-r, .freel")) el.inert = on;
     $(".wave", d).tabIndex = np ? -1 : 0; $(".seek", d).disabled = np;
-    $(".opts").hidden = has; $(".sounds").hidden = err; $(".a-err").hidden = !err; $(".mine .player").hidden = bad; $(".m-err").hidden = !bad;
+    $(".sounds").hidden = err; $(".a-err").hidden = !err; $(".mine .player").hidden = bad; $(".m-err").hidden = !bad;
     const pr = $(".prev-r"); pr.hidden = has || !takes.length; $("em", pr).textContent = takes.length;
     $(".rows", pr).innerHTML = takes.map((x, k) => `<li><span class="row"><span class="r-t">${t_("take_n", { n: takes.length - k })}<small>${when(x.t)}</small></span></span><button class="ib say" data-rec="${x.k}" aria-label="${t_("my_voice")}">${I.speaker}</button><button class="ib" data-delk="${x.k}" aria-label="${t_("del_take")}">${I.trash}</button></li>`).join("");
     const btn = (attr, ic, text, line) => `<button class="btn${line ? " line" : ""}" ${attr}>${ic}${text}</button>`, acts = x => `<div class="acts">${x}</div>`;
-    const main = err ? acts(btn('data-g="retry"', I.retry, t_("first_again")))
+    const past = `<button class="skip" data-g="cont">${t_("fs_cont")}</button>`, away = h ? past : ""; // in a step of Learn Hangul going on without a recording is offered from the start
+    const main = err ? acts(btn('data-g="retry"', I.retry, t_("first_again"))) + away
       : on ? acts(`<button class="btn rec-on" data-act="rec">${I.stop}${t_("stop")}<span class="rec-t">0:00</span></button>`)
-      : g === "listen" ? acts(btn('data-act="play"', `<span class="ic">${loaded === curUrl() && !audio.paused ? I.pause : I.play}</span>`, t_("step_1")))
+      : g === "listen" ? acts(btn('data-act="play"', `<span class="ic">${loaded === curUrl() && !audio.paused ? I.pause : I.play}</span>`, t_(h ? "lh_first" : "step_1"))) + away
       : g === "say" ? `<div class="say-now" style="--ms:${view.say.ms}ms;--at:${view.say.t0 - Date.now()}ms"><span class="rg"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28"/><circle class="fg" cx="30" cy="30" r="28"/></svg>${I.lips}</span><span role="status"><b>${t_("fs_now")}</b><small>${I.micOff}${t_("fs_norec")}</small></span><button data-g="again">${I.retry}${t_("fs_again")}</button></div>`
       : g === "rec" && mic ? `<div class="note">${I.micOff}<span><b>${t_(mic === "off" ? "fs_mic_off" : "fs_mic_no")}</b> ${t_(mic === "off" ? "fs_mic_set" : "fs_mic_say")}</span></div>${acts(btn('data-g="cont"', "", t_("fs_cont")))}<button class="skip" data-g="${mic === "off" ? "set" : "mic"}">${t_(mic === "off" ? "fs_open_set" : "fs_mic_ask")}</button>`
-      : g === "rec" ? `${acts(btn('data-act="rec"', I.mic, t_("record")))}<button class="skip" data-g="cont">${t_("fs_cont")}</button>`
-      : bad ? acts(btn('data-act="rec"', I.mic, t_("record_again")))
+      : g === "rec" ? acts(btn('data-act="rec"', I.mic, t_("record"))) + past
+      : bad ? acts(btn('data-act="rec"', I.mic, t_("record_again"))) + away
       : g === "comparing" ? acts(btn('data-g="stop"', I.stop, t_("fs_stop"), true))
       : g === "judge" ? `<div class="judge" tabindex="-1"><p>${s.judge ? rich(s.judge) : t_("j_q")}</p><div><button class="btn line" data-g="not">${t_("fs_not")}</button><button class="btn" data-g="yes">${t_("fs_yes")}</button></div></div>`
       : acts(btn('data-act="rec"', I.mic, t_("record_again"), true) + btn('data-act="compare"', I.cmp, t_("compare")));
     const held = dock.contains(document.activeElement); // the button pressed is gone: the one that takes its place gets the focus
-    dock.innerHTML = `${main}<div class="d-nav"><button data-g="prev"${i ? "" : " disabled"}>${I.back}${t_("fs_prev")}</button><span></span><button data-g="skip">${t_("fs_skip")}${I.fwd}</button></div>`;
+    dock.innerHTML = `${main}${h ? "" : `<div class="d-nav"><button data-g="prev"${i ? "" : " disabled"}>${I.back}${t_("fs_prev")}</button><span></span><button data-g="skip">${t_("fs_skip")}${I.fwd}</button></div>`}`;
     if (held) ($(".judge", dock) || $(".btn:not(.line)", dock) || $("button", dock)).focus({ preventScroll: true });
   }
   function gTo(st) { clearTimeout(view.timer); Object.assign(view, { g: st, run: null, err: null }); renderRec(); if (st === "cmp") window.scrollTo(0, 0); }
-  function gSay() { // the original was heard to its end: time to say it back, nothing recorded
+  function gSay() { // the original was heard to its end: time to say it back, nothing recorded (a syllable of Learn Hangul is recorded right away)
+    if (view.h) { gTo("rec"); return; }
     const v = view, ms = Math.max(gapMs(), SAY_MIN); v.say = { ms, t0: Date.now() }; gTo("say");
     v.timer = setTimeout(() => { if (view === v && v.g === "say") gTo("rec"); }, ms);
   }
@@ -551,6 +577,7 @@
   }
   function gAct(k) { // the buttons only the guided page has
     const i = fsNth(view.sel);
+    if (view.h && ["cont", "yes", "not"].includes(k)) { hSaid(k); return; }
     if (k === "again") { view.p = 0; gTo("listen"); hear(); }
     else if (k === "cont") gFinish("none");
     else if (k === "yes" || k === "not") gFinish(k);
@@ -601,6 +628,266 @@
     sheet(t_(view.words ? "list_w" : "list"), `<ul class="rows">${view.items.map(s => `<li><button class="row${s.id === view.sel ? " on" : ""}" data-pick="${s.id}"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></span>${done.has(s.id) ? `<span class="ck">${I.check}</span>` : ""}</button><button class="ib say" data-say="${aud(s)}" aria-label="${t_("play")}">${I.speaker}</button></li>`).join("")}</ul>`);
     const on = $(".sheet .row.on"); if (on) on.scrollIntoView({ block: "center" });
   }
+
+  /* ---------- how much Hangul a learner reads: asked at the first start, changed in settings. It only says where to begin ---------- */
+  const LEVELS = ["none", "some", "read"]; // step 1 of Learn Hangul, the quick check, First steps
+  const fresh = () => !demo && STEPS.length > 0 && !ls.get("guided") && !ls.get("last") && !store.get("done").length && !Object.keys(log.get()).length; // someone new: nothing practised, nothing opened
+  const lvCard = (attr, name, small, pic = "") => `<button class="lv" ${attr}>${pic}<span class="lv-t"><b>${name}</b><small>${small}</small></span>${I.fwd}</button>`;
+  function levels() {
+    const pic = k => `<span class="lv-m" aria-hidden="true">${LEVELS.map((_, j) => `<i${j <= k ? ' class="on"' : ""}></i>`).join("")}</span>`;
+    app.innerHTML = `<section class="lv-page"><h1 class="lv-h">${t_("lv_h")}</h1><div class="lv-list">${LEVELS.map((v, k) => lvCard(`data-lv="${v}"`, t_("lv_" + k), t_(`lv_${k}s`), pic(k))).join("")}</div>
+      <p class="lv-note">${t_("lv_note")}</p></section>`;
+  }
+  // a course is followed from now on, and the address of what comes next in it; of a finished one only its list is opened
+  const toHangul = () => { if (!hLeft().length) return "#/learn"; follow("hangul"); return `#/learn/${hUp()}`; };
+  const toFirst = () => { if (!fsLeft().length) return "#/first"; follow("first"); return `#/first/${fsUp()}`; };
+  function levelPick(v) { ls.set("level", v); chk = null; location.hash = v === "none" ? toHangul() : v === "some" ? "#/check" : toFirst(); } // someone new goes straight to where they begin
+  function openLevels() {
+    sheet(t_("lv_set"), `<ul class="rows lv-r">${LEVELS.map((v, k) => { const on = v === ls.get("level"); return `<li><button class="row${on ? " on" : ""}" data-lvl="${v}"${on ? ' aria-current="true"' : ""}><span class="r-t"><span class="tr-b">${t_("lv_" + k)}</span><span class="tr">${t_(k < 2 ? "lv_s" + k : "fs")}</span></span>${on ? `<span class="ck">${I.check}</span>` : ""}</button></li>`; }).join("")}</ul><p class="fn">${t_("lv_keep")}</p>`);
+  }
+  function levelSet(v) { // in settings the answer changes what comes next; what was done stays
+    ls.set("level", v); chk = null;
+    if (v === "some") { location.hash = "#/check"; return; } // its result decides
+    if (v === "none") { hPut(r => { for (const n in r.done) if (r.done[n] === 2) delete r.done[n]; r.last = 0; }); if (hLeft().length) follow("hangul"); }
+    else if (fsLeft().length) follow("first"); else ls.del("course");
+    $("[data-lvset] em").textContent = t_("lv_v" + LEVELS.indexOf(v));
+  }
+
+  /* ---------- a question by ear: one sound, three syllables or words to pick from. A row of them, then what comes after ---------- */
+  let ear = null; // {list: [{w: the one played, set, from: the step it was missed in, got: the one picked, none when skipped}], k, big: the big button's sound was the last one, err: it does not play, ring: the play button is pointed at, deaf: "I couldn't hear" is always there, last: the last button, end}
+  const hit = q => q.got === q.w;
+  function earStart(list, o) {
+    if (!(relang && ear)) ear = { list, k: 0, ...o }; // another language: the questions go on as they stand
+    $(".ear").innerHTML = `<p class="nth"><span></span></p><h2>${t_("lh_ask")}</h2>
+      <div class="q-top"><button class="play" data-e="play" aria-label="${t_("play")}"><span class="ic">${I.play}</span></button>${rateSel("data-erate")}</div>
+      <div class="q-ch"></div><div class="note" role="alert" hidden>${I.alert}<span><b>${t_("fs_aud_err")}</b> ${t_("lh_aud2")}</span></div>
+      <p class="q-res" aria-live="polite"></p><p class="fn">${t_("lh_tap")}</p><div class="q-nav"><span></span><button class="btn q-next" data-e="next"></button></div><button class="skip" data-e="skip"></button>`;
+    earDraw(); if (ear.big) qPlay(!qAudio.paused);
+  }
+  function earDraw() {
+    const { list, k, err, ring, deaf, last } = ear, q = list[k], open = !q.got, el = c => $(c, $(".ear")), box = el(".q-ch"), held = [...box.children].indexOf(document.activeElement), ko = w => `<b lang="ko">${w}</b>`;
+    el(".nth span").textContent = [q.from && t_("lh_from", { n: q.from }), (!q.from || list.length > 1) && t_("lh_q", { a: k + 1, b: list.length })].filter(Boolean).join(" · ");
+    el(".play").classList.toggle("hint", !!ring);
+    box.className = `q-ch${open ? "" : " answered"}${q.set.some(w => w.length > 2) ? " long" : ""}`;
+    box.innerHTML = q.set.map((w, i) => { const right = !open && w === q.w, mine = w === q.got; // the reading would give the answer away: only once it is given
+      return `<button data-e="${i}" class="${right ? "right" : mine ? "wrong" : ""}">${right ? `<span class="q-ok">${I.check}</span>` : ""}<span class="ko" lang="ko">${w}</span>${open ? "" : `<span class="rd">${reads(hg(w))}</span>${mine ? `<span class="q-you">${t_("lh_you")}</span>` : ""}<i class="q-say">${I.speaker}</i>`}</button>`; }).join("");
+    if (held >= 0) box.children[held].focus({ preventScroll: true });
+    el(".note").hidden = !err; el(".fn").hidden = el(".q-nav").hidden = open;
+    const res = el(".q-res"); res.innerHTML = open ? "" : t_(hit(q) ? "lh_right" : "lh_wrong", { w: ko(q.w), c: ko(q.got) }); res.className = `q-res${open ? "" : hit(q) ? " ok" : " no"}`;
+    el(".q-next").innerHTML = k < list.length - 1 ? t_("lh_nq") + I.fwd : last ? t_(last) : t_("first_go") + I.fwd;
+    const sk = el(".skip"); sk.hidden = !open || !(deaf || err); sk.textContent = t_(err ? "lh_aud3" : "qc_deaf");
+  }
+  function earSay() { if (!ear) return; Object.assign(ear, { big: true, err: false, ring: false }); earDraw(); qStart(aud(hg(ear.list[ear.k].w))); }
+  function earMute() { if (ear && ear.big && !ear.list[ear.k].got) { ear.err = true; earDraw(); } }
+  function earPick(i) {
+    const q = ear.list[ear.k], w = q.set[i];
+    if (q.got) { ear.big = false; qPlay(false); qSay(aud(hg(w))); return; } // answered: a tap only plays, to compare the sounds
+    q.got = w; ear.err = ear.ring = false; earDraw();
+  }
+  function earNext(skip) { // skipped: neither right nor wrong
+    const e = ear; if (!skip && !e.list[e.k].got) return;
+    if (++e.k < e.list.length) { earSay(); $(".ear .play").focus({ preventScroll: true }); return; }
+    ear = null; qAudio.pause(); e.end(e.list);
+  }
+  function earAct(v) { if (v === "play") { if (ear.big && !qAudio.paused) qAudio.pause(); else earSay(); } else if (v === "next" || v === "skip") earNext(v === "skip"); else earPick(+v); }
+
+  /* ---------- the quick check, for those who read a few letters: three sounds with letters of steps 2 to 4 ---------- */
+  let chk = null; // its questions once it is over, kept while the app is open: coming back from the list shows the result again
+  function check() {
+    app.innerHTML = `${subTop("#/", t_("qc"), true)}<section class="quiz ear"></section>`;
+    if (chk) checkEnd(); else earStart(HG.check.map(([w, set]) => ({ w, set })), { ring: true, deaf: true, end: l => { chk = l; checkEnd(); hTop(); } });
+  }
+  function checkEnd() { // a sound not heard is not a wrong answer
+    const right = chk.filter(hit).length, miss = chk.filter(q => q.got && !hit(q)), all = right === chk.length;
+    const to = { 2: () => lvCard('data-ck="2"', esc(hT(2).t), rich(t_("qc_2s"))), 4: () => lvCard('data-ck="4"', esc(hT(4).t), rich(t_("qc_4"))), fs: () => lvCard('data-ck="fs"', t_("fs"), t_("qc_fs")) };
+    $(".ear").outerHTML = `<section class="hr">${hHead(all, miss.length ? t_("qc_n", { a: right, b: right + miss.length }) : t_(all ? "qc_all" : "qc_un"), t_(miss.length ? "qc_2" : "qc_where"))}
+      ${miss.length ? `${hMissed(miss.map(q => [q.w, q.got]))}<div class="hr-e"><button class="btn" data-ck="2">${t_("qc_go2")}${I.arrow}</button></div>`
+        : `<div class="lv-list">${all ? "" : to[2]()}${to[4]()}${to.fs()}</div>${all ? "" : `<button class="skip" data-ck="again">${t_("qc_again")}</button>`}`}
+      <a class="skip" href="#/learn">${t_("qc_see")}</a></section>`;
+  }
+  function checkGo(v) { // the steps before the one it leads to count as skipped; those done stay done
+    if (v === "again") { chk = null; check(); hTop(); return; }
+    if (v !== "fs") hPut(r => { for (const { n } of STEPS) if (n < +v) r.done[n] = r.done[n] || 2; else if (r.done[n] === 2) delete r.done[n]; r.last = +v; });
+    instead(v === "fs" ? toFirst() : toHangul());
+  }
+
+  /* ---------- Learn Hangul: five steps, each looked at, chosen by ear, recorded and read ---------- */
+  // its record, apart from the sentences'. done: 1 finished, 2 skipped after the quick check; at: the part a step was left in; res: its questions [right, asked]; say: its recording judged, 1 yes 0 not yet;
+  // miss: [step, the answer, the one picked], asked again when a later step begins; days: the steps finished on each day; last: the step opened last
+  const hgl = () => ({ done: {}, at: {}, res: {}, say: {}, miss: [], days: {}, last: 0, ...qMem("hgl") });
+  const hPut = f => { const r = hgl(); f(r); ls.set("hgl", JSON.stringify(r)); };
+  const hLeft = () => { const { done } = hgl(); return STEPS.map(s => s.n).filter(n => !done[n]); };
+  const hCount = v => { const { done } = hgl(); return STEPS.filter(s => done[s.n] === v).length; }, hDone = () => hCount(1);
+  const hUp = () => { const l = hLeft(), { last } = hgl(); return l.find(n => n >= last) ?? l[0]; }; // the step to go on with: the one opened last or, once that is done, the next one left; past the end the first one left
+  const hAfter = n => { const l = hLeft(); return l.find(x => x > n) ?? l[0]; };
+  const hBegun = () => hLeft().length < STEPS.length || Object.keys(hgl().at).length > 0;
+  const hSum = () => `${t_("lh_n", { a: hDone(), b: STEPS.length })}${hCount(2) ? ` · ${t_("lh_sk", { n: hCount(2) })}` : ""}`;
+  const stepOf = n => HG.steps.find(s => s.n === n), hT = n => word("hg", n) || { t: "", look: [] }, hName = n => t_("lh_step", { n, t: esc(hT(n).t) });
+  const hg = ko => HG.items.find(x => x.ko === ko) || { id: hgId(ko), ko, sound: `[${ko}]`, rom: "" }; // a language file can be newer than this list
+  const reads = x => esc((T.read && x.read) || x.rom_syl || x.rom); // how it is read, in the learner's own spelling where there is one
+  // what a progress file may put back, piece by piece
+  function hglOk(o) {
+    const r = { done: {}, at: {}, res: {}, say: {}, miss: [], days: {}, last: stepOf(o.last) ? o.last : 0 }, each = (k, ok) => { for (const [n, v] of Object.entries(Object(o[k]))) if (stepOf(+n) && ok(v)) r[k][n] = v; };
+    each("done", v => v === 1 || v === 2); each("at", v => /^(look[2-9]?|choose|record|read)$/.test(v)); each("say", v => v === 0 || v === 1);
+    each("res", v => Array.isArray(v) && v.length === 2 && v.every(Number.isInteger) && v[0] >= 0 && v[0] <= v[1] && v[1] < 10);
+    for (const m of Array.isArray(o.miss) ? o.miss : []) { const [n, w, c] = Array.isArray(m) ? m : [], q = stepOf(n) && stepOf(n).choose.find(x => x[0] === w); if (q && c !== w && q[1].includes(c)) r.miss.push([n, w, c]); }
+    for (const [d, v] of Object.entries(Object(o.days))) { const l = isDay(d) && Array.isArray(v) ? [...new Set(v.filter(stepOf))] : []; if (l.length) r.days[d] = l; }
+    return JSON.stringify(r);
+  }
+
+  const hNum = (n, st) => `<span class="hn ${st}"${st === "ok" ? ` role="img" aria-label="${t_("fs_did")}"` : ""}>${st === "ok" ? I.check : n}</span>`;
+  const hRow = (href, pic, name, small, end = I.fwd) => `<li><a href="${href}">${pic}<span class="hs-t"><b>${name}</b>${small}</span>${end}</a></li>`;
+  const hHead = (ok, title, text) => `<div class="hr-d">${ok ? `<span>${I.check}</span>` : ""}<h2>${title}</h2>${text ? `<p>${text}</p>` : ""}</div>`;
+  // the answer and the one picked, each with its own sound
+  const hMissed = l => `<h3 class="q-mh">${t_("lh_miss")}</h3>${l.map(p => `<div class="hr-m">${p.map((w, k) => `<button${k ? "" : ' class="ok"'} data-say="${aud(hg(w))}"><b lang="ko">${w}</b>${I.speaker}<small>${t_(k ? "lh_you" : "lh_ans")}</small></button>`).join("")}</div>`).join("")}`;
+  const hTop = () => { const h = $(".s-top h1"); h.tabIndex = -1; h.focus({ preventScroll: true }); window.scrollTo(0, 0); }; // another part in the same page: from its top, for a screen reader too
+
+  function hList() { // the steps. Not begun: a way in below; followed: a mark at the next step; nothing left: only to open them again
+    const { done } = hgl(), left = hLeft(), on = course() === "hangul", now = on ? hUp() : 0, begun = hBegun();
+    const li = s => { const v = done[s.n]; return hRow(`#/learn/${s.n}`, hNum(s.n, v === 1 ? "ok" : v ? "sk" : s.n === now ? "on" : ""), esc(hT(s.n).t), v === 2 ? `<small>${t_("lh_skd")}</small>` : `<small lang="ko">${esc(s.show)}</small>`, s.n === now ? `<span class="pill">${t_(begun ? "fs_go" : "start")}</span>` : I.fwd); };
+    app.innerHTML = `${subTop("#/", t_("lh"), true)}
+      ${!left.length ? `<div class="fs-did">${fsDot(true)}<span><b>${t_("fs_did")}</b><small>${hSum()}</small></span></div><p class="fs-in">${t_("lh_again")}</p>`
+        : on || begun ? `<div class="fs-sum"><span>${hSum()}</span>${bar(hDone(), STEPS.length)}</div>` : `<p class="fs-in">${t_("lv_0s")}</p>`}
+      <ul class="hs-l">${STEPS.map(li).join("")}</ul>
+      <div class="box hs-b"><a href="#/hangul">${I.hangul}<b>${t_("hangul_t")}</b>${I.fwd}</a>${FS_ALL.length ? `<a href="#/first">${I.say}<b>${t_(left.length ? "lh_skip" : "fs")}</b>${left.length ? `<em>${t_("fs")}</em>` : ""}${I.fwd}</a>` : ""}</div>
+      ${on ? `<button class="skip" data-h="leave">${t_("fs_leave")}</button>` : left.length ? `<div class="dock"><div class="acts"><button class="btn" data-h="start">${t_(begun ? "fs_go" : "lh_start")}${I.arrow}</button></div></div>` : ""}`;
+  }
+
+  // a step goes on where it was left. One that is done opens as a list of its four parts; each of them also has an address of its own (#/learn/3/look, #/learn/3/look/1 for one page of it)
+  const PARTS = ["look", "choose", "record", "read"];
+  let hs = null, hEnded = 0; // {n, alone: one part by itself, one: one page of it, part, page, on: a part is on screen, or the questions before them}; the step whose result is on screen
+  function hStep(n, part, page) {
+    if (relang && hs && hs.on) return hs.part ? hPart(hs.part, hs.page) : hAgain(); // another language: the same part, as it stands
+    const alone = PARTS.includes(part), { done, at } = hgl(); hs = { n, alone, one: page > 0 };
+    if (alone) return hPart(part, page ? Math.min(page, hT(n).look.length) - 1 : 0);
+    if (hEnded === n) return hResult();
+    if (done[n] === 1) return hOver();
+    if (fresh()) follow("hangul"); // someone new begins what they open
+    hPut(r => { r.last = n; });
+    const was = at[n] || "look", p = PARTS.find(x => was.startsWith(x)), back = at[n] ? [] : hBack(n);
+    if (back.length) hAgain(back); else hPart(p, Math.min(+was.slice(p.length) || 1, hT(n).look.length) - 1);
+  }
+  const hLine = k => `<ol class="steps">${stepLine(["lp_1", "lp_2", "lp_3", "lp_4"], k)}</ol>`;
+  function hPart(part, page = 0) { // the next part takes the place of the one before, and the address stays: back leaves the step
+    const { n, alone } = hs, study = part === "record" || part === "read";
+    if (!relang) {
+      hush(); view = null; takes = []; picked = null; Object.assign(hs, { part, page, on: true });
+      if (!alone) hPut(r => { r.at[n] = part + (page ? page + 1 : ""); });
+    }
+    document.body.classList.toggle("v-study", study);
+    app.innerHTML = `${subTop(alone ? `#/learn/${n}` : "#/learn", hName(n), true)}${alone ? "" : hLine(PARTS.indexOf(part))}${study ? `<section class="detail"></section>` : `<section class="${part === "look" ? "hl" : "quiz ear"}"></section>`}${part === "choose" ? "" : `<div class="dock"></div>`}`;
+    ({ look: hLook, choose: hChoose, record: hRecord, read: hRead })[part](); if (!relang) hTop();
+  }
+  const hBtn = (k, text, ic = "") => `<div class="acts"><button class="btn" data-h="${k}">${ic}${text}</button></div>`;
+  const hOn = () => hs.alone ? t_("fs_did") : t_("first_go") + I.arrow;
+  function hLook() {
+    const { n, page, one } = hs, L = hT(n), p = L.look[page], more = !one && page < L.look.length - 1;
+    // where the readings are in the learner's own spelling: how that goes with the romanization, once
+    const said = T.hgn && !page && (n === STEPS[0].n || !hDone()) ? `<p class="fn">${rich(T.hgn)}</p>` : "";
+    $(".hl").innerHTML = `<h2>${rich(p.h)}</h2><p>${rich(p.p)}</p>${p.b.map(b => BLOCKS[b.k] ? BLOCKS[b.k](b) : "").join("")}${said}`;
+    $(".dock").innerHTML = hBtn("next", more ? t_("first_go") + I.arrow : hOn());
+  }
+  function hChoose() {
+    const { n, alone } = hs;
+    earStart(stepOf(n).choose.map(([w, set]) => ({ w, set })), { ring: true, last: alone && "fs_did", end: l => {
+      const asked = l.filter(q => q.got), miss = asked.filter(q => !hit(q));
+      if (asked.length) hPut(r => { r.res[n] = [asked.length - miss.length, asked.length]; r.miss = [...r.miss.filter(m => m[0] !== n || !asked.some(q => q.w === m[1])), ...miss.map(q => [n, q.w, q.got])]; });
+      if (alone) hClose(); else hPart("record");
+    } });
+  }
+  function hRecord() { // on the sentence page's guided mode: listen, record, compare, and the question about it
+    const { n } = hs, x = hg(stepOf(n).rec), { tr, act, judge } = hT(n), items = [{ ...x, tr, act, judge }];
+    if (relang) { view = Object.assign(relang.view, { items }); renderDetail(); return; }
+    view = { items, sel: x.id, p: 0, g: "listen", h: n }; renderDetail(); loadTakes(x.id);
+  }
+  function hSaid(k) { if (k !== "cont") hPut(r => { r.say[hs.n] = k === "yes" ? 1 : 0; }); if (hs.alone) hClose(); else hPart("read"); }
+  const hWord = x => `<div class="ko" lang="ko" style="--fs:72px">${x.ko}</div>`;
+  function hRead() { // a word that was not shown, of letters that were: read first, then heard
+    const { n } = hs, x = hg(stepOf(n).read), items = [{ ...x, tr: hT(n).mean }];
+    view = relang ? Object.assign(relang.view, { items }) : { items, sel: x.id, p: 0, h: n }; if (view.heard) return hHear();
+    $(".detail").innerHTML = `<div class="say-it"><p class="sit">${t_("lh_loud")}</p>${hWord(x)}<p class="fn">${t_("lh_new")}</p></div>`;
+    $(".dock").innerHTML = hBtn("hear", t_("lh_hear"), `<span class="ic">${I.play}</span>`);
+  }
+  function hHear() { // what it means and how it is read, with its sound at once
+    const x = view.items[0]; view.heard = true;
+    $(".detail").innerHTML = `<div class="say-it">${hWord(x)}${under(x)}</div><div class="sounds"><div class="snd">${player()}</div></div><div class="note a-err" role="alert" hidden>${I.alert}<span><b>${t_("fs_aud_err")}</b></span></div>`;
+    $(".dock").innerHTML = hBtn("next", hOn());
+    loadWave(); watch();
+    if (relang) { if (view.err) hMute(); return; }
+    view.err = false; hear(); $(".dock .btn").focus({ preventScroll: true });
+  }
+  function hMute() { view.err = true; if ($(".dock .skip")) return; $(".detail .sounds").hidden = true; $(".detail .note").hidden = false; $(".dock").insertAdjacentHTML("beforeend", `<button class="skip" data-h="hear">${t_("first_again")}</button>`); }
+  // one part by itself closes to where it was opened from: the step, a sentence's Why, my recordings
+  const hClose = () => { if (trail.length > 1) history.back(); else instead(`#/learn/${hs.n}`); };
+  function hNext() {
+    const { n, part, page, alone, one } = hs;
+    if (part === "read") { if (alone) hClose(); else hFinish(); return; }
+    if (!alone && hgl().done[n]) hPut(r => { delete r.done[n]; }); // skipped after the quick check and now gone into
+    if (!one && page < hT(n).look.length - 1) hPart("look", page + 1); else if (alone) hClose(); else hPart("choose");
+  }
+  // missed in the steps before: at most four, those of the newest step first, with the choices in another order
+  const hBack = n => hgl().miss.filter(m => m[0] < n).sort((a, b) => b[0] - a[0]).map(([from, w]) => { const [, l] = ((stepOf(from) || {}).choose || []).find(x => x[0] === w) || []; return l && { from, w, set: [...l.slice(-1), ...l.slice(0, -1)] }; }).filter(Boolean).slice(0, 4);
+  function hAgain(list) { // before the step's own four parts; one that is wrong again stays for the step after
+    hs.on = true;
+    app.innerHTML = `${subTop("#/learn", hName(hs.n), true)}<section class="quiz ear"></section>`;
+    earStart(list, { end: l => {
+      hPut(r => { r.miss = r.miss.flatMap(m => { const q = l.find(q => q.from === m[0] && q.w === m[1]); return !q || !q.got ? [m] : hit(q) ? [] : [[m[0], m[1], q.got]]; }); });
+      hPart("look");
+    } });
+  }
+  function hFinish() {
+    const { n } = hs, d = day(); hPut(r => { r.done[n] = 1; delete r.at[n]; r.days[d] = [...new Set([...(r.days[d] || []), n])]; });
+    // after the last one First steps comes next, except for those who already go by topic
+    if (ls.get("course") === "hangul" && !hLeft().length) { if (fsLeft().length && !ls.get("last")) ls.set("course", "first"); else ls.del("course"); }
+    hush(); view = null; hs.on = false; hEnded = n; document.body.classList.remove("v-study"); hResult(); hTop();
+  }
+  function hResult() {
+    const { n } = hs, { res, miss } = hgl(), mine = miss.filter(m => m[0] === n), to = hAfter(n), back = to > n && !hgl().at[to] ? hBack(to).filter(q => q.from === n) : [];
+    app.innerHTML = `${subTop("#/learn", hName(n), true)}${hLine(4)}<section class="hr">${hHead(true, t_("lh_done", { n }), res[n] && t_("lh_res", { a: res[n][0], b: res[n][1] }))}
+      ${mine.length ? hMissed(mine.map(m => m.slice(1))) : ""}${back.length ? `<p class="fn">${t_(back.length > 1 ? "lh_backs" : "lh_back", { n: to, w: back.map(q => `<span lang="ko">${q.w}</span>`).join(", ") })}</p>` : ""}
+      <div class="hr-e"><button class="btn line" data-h="all">${t_("lh_all")}</button><a class="btn" data-swap href="#/learn/${to || "end"}">${to ? t_("lh_next", { n: to }) : t_("first_go")}${I.arrow}</a></div></section>`;
+  }
+  function hOver() { // a step that is done: its parts, each to do again
+    const { n } = hs, s = stepOf(n), L = hT(n), r = hgl(), ok = r.res[n], say = r.say[n], ko = w => `<span lang="ko">${w}</span>`, to = hAfter(n) || (STEPS[STEPS.indexOf(s) + 1] || {}).n;
+    const row = (part, ic, name, small) => hRow(`#/learn/${n}/${part}`, `<span class="hn">${ic}</span>`, t_(name), small ? `<small>${small}</small>` : "");
+    app.innerHTML = `${subTop("#/learn", hName(n), true)}<div class="fs-did">${fsDot(true)}<span><b>${t_("fs_did")}</b><small lang="ko">${esc(s.show)}</small></span></div>
+      <ul class="hs-l">${row("look", I.eye, "lp_1", L.look.map(p => rich(p.h)).join(" · "))}${row("choose", I.quiz, "lh_r2", ok && t_("qc_n", { a: ok[0], b: ok[1] }))}${row("record", I.mic, "lp_3", ko(s.rec) + (say === undefined ? "" : `: ${t_(say ? "fs_yes" : "fs_not")}`))}${row("read", I.book, "lh_r4", ko(s.read))}</ul>
+      ${to ? `<div class="hr-e"><a class="btn" data-swap href="#/learn/${to}">${t_("lh_go", { n: to, t: esc(hT(to).t) })}${I.arrow}</a></div>` : ""}`;
+  }
+  function hEnd() { // no step left: all done, or some of them skipped
+    const { done } = hgl(), sk = hCount(2), left = fsLeft().length;
+    app.innerHTML = `${subTop("#/learn", t_("lh"), true)}<section class="hr">${hHead(true, t_(sk ? "lh_end2" : "lh_end"), sk ? hSum() : t_("lh_end_p"))}
+      ${sk ? `<ul class="hs-l sm">${STEPS.map(s => hRow(`#/learn/${s.n}`, hNum(s.n, done[s.n] === 1 ? "ok" : "sk"), esc(hT(s.n).t), `<small>${t_(done[s.n] === 1 ? "fs_did" : "lh_skd")}</small>`)).join("")}</ul>`
+        : HG.letters.map((l, k) => `<p class="hr-l${k ? "" : " v"}" lang="ko">${[...l].map(x => `<span>${x}</span>`).join("")}</p>`).join("")}
+      ${left ? `<div class="fs-next"><small>${t_("fs_next")}</small><b>${t_("fs")}</b><p>${t_("lh_fs")}</p><button class="btn" data-h="first">${t_(left < FS_ALL.length ? "fs_go" : "fs_start")}${I.arrow}</button></div>` : ""}
+      ${sk ? "" : `<a class="skip" href="#/hangul">${t_("hangul_t")}</a>`}</section>`;
+  }
+  function hAct(k) {
+    if (k === "next") hNext();
+    else if (k === "hear") hHear();
+    else if (k === "all") toList("#/learn");
+    else if (k === "start") location.hash = toHangul();
+    else if (k === "first") instead(toFirst());
+    else if (k === "leave") { ls.del("course"); draw(here()); window.scrollTo(0, 0); }
+  }
+
+  // what a page of Look is made of. A syllable taken apart: its letters in their places (consonant, vowel, final), what each is read, and the syllable
+  const hCard = (w, small, cls = "") => `<button${cls && ` class="${cls}"`} data-say="${aud(hg(w))}"><b lang="ko">${w}</b><small>${small || reads(hg(w))}</small>${I.speaker}</button>`;
+  const hPlay = w => `<button class="play" data-say="${aud(hg(w))}" aria-label="${w}, ${t_("play")}"><span class="ic">${I.play}</span></button>`;
+  const hBuild = e => `<div class="hl-eq"><div class="hl-p"><div class="hl-b ${e.s}" lang="ko">${e.l.map((x, i) => `<span class="${"cvf"[i]}">${x}</span>`).join("")}</div><small>${esc(e.t)}</small></div>${I.arrow}<b lang="ko">${e.w}</b></div>`;
+  const hVowel = (w, l, cls) => hCard(w, `<span lang="ko">${l}</span> ${reads(hg(w))}`, cls);
+  const BLOCKS = { // by the kind in the language file; one this page does not know is left out
+    build: b => `<div class="hl-d${b.of.length > 2 ? " g4" : b.of.length > 1 ? " g2" : ""}">${b.of.map(hBuild).join("")}</div>`,
+    cards: b => `<div class="nl-c hl-c${b.c === 3 ? " c3" : ""}">${b.w.map(w => hCard(w)).join("")}</div>`,
+    pairs: b => `<div class="hl-v">${b.of.map(([a, l, c, m]) => `<div class="nl-c hl-r">${hVowel(a, l)}${I.arrow}${hVowel(c, m, "hi")}</div>`).join("")}</div>`,
+    one: b => `<h3 class="hl-h">${esc(b.h)}</h3><div class="nl-c hl-r one">${hVowel(b.w, b.l)}<p class="fn">${rich(b.t)}</p></div>`,
+    word: b => `<div class="hl-w"><span><small>${esc(b.h)}</small><b lang="ko">${b.w}</b><em>${esc(b.t)}${b.of ? ` <span lang="ko">${b.of}</span>` : ""}</em></span>${hPlay(b.w)}</div>`,
+    rows: b => `<div class="hl-x">${b.of.map(([a, ...l]) => `<div><button data-say="${aud(hg(a))}"><b lang="ko">${a}</b>${I.speaker}</button>${I.arrow}${l.map(([f, w]) => `<button data-say="${aud(hg(w))}"><i lang="ko">+${f}</i><b lang="ko">${w}</b><small>${reads(hg(w))}</small>${I.speaker}</button>`).join("")}</div>`).join("")}</div>`,
+    note: b => `<p class="fn">${rich(b.t)}</p>`,
+    more: b => `<details class="nl"><summary><b>${esc(b.h)}</b><span lang="ko">${b.l}</span>${I.down}</summary><p>${rich(b.t)}</p></details>`,
+    join: b => { const x = hg(b.w), e = b.in;
+      return `<div class="hl-j"><div><p class="f" lang="ko">${b.of}${b.to ? I.arrow + b.to : ""}</p><p class="w" lang="ko"><b>${b.w}</b>${sameSound(x) ? "" : `<span>${x.sound}</span>`}</p><small>${rich(b.t)}</small></div>${hPlay(b.w)}${e ? `<div class="hl-i">${hBuild(e)}${I.arrow}<div class="hl-p"><b lang="ko">${e.as}</b><small>${rich(e.p)}</small></div></div>` : ""}</div>`; },
+  };
 
   /* ---------- difficult sounds: hear one word of a set and pick it, or practise every word ---------- */
   function amView(id, wid) {
@@ -653,8 +940,10 @@
   const qAudio = new Audio();
   qAudio.addEventListener("ended", () => qPlay(false));
   qAudio.addEventListener("pause", () => qPlay(false));
+  qAudio.addEventListener("error", () => { qAudio.pause(); earMute(); }); // a sound that does not come is not playing: the next tap asks for it again
   function qPlay(on) { const b = $(".quiz .play .ic"); if (b) b.innerHTML = on ? I.pause : I.play; }
-  function quizSay() { if (!quiz || quiz.n >= ROUND && quiz.got === null) return; quiz.seq = null; qAudio.src = src(aud(quiz.word), file()); qAudio.defaultPlaybackRate = qAudio.playbackRate = pr(); qAudio.play().then(() => qPlay(true)).catch(() => {}); }
+  const qStart = id => qSay(id).then(() => qPlay(!qAudio.paused)); // a question's own sound: the big button shows that it plays
+  function quizSay() { if (!quiz || quiz.n >= ROUND && quiz.got === null) return; quiz.seq = null; qStart(aud(quiz.word)); }
   function quizNext(say) {
     if (quiz.n >= ROUND) return quizEnd();
     quiz.k++; if (quiz.k && quiz.k % quiz.order.length === 0) shuffle(quiz.order);
@@ -703,8 +992,10 @@
   // the recording of a syllable: audio/w/hac00_normal.mp3 for 가; of more than one said together: had6cac70 for 구거 (the same rule in build_content.py)
   const hgId = x => "h" + [...x].map(c => c.charCodeAt(0).toString(16)).join("");
   function hangul() {
-    app.innerHTML = `${subTop("#/", t_("hangul_t"))}<div class="hg">${HANGUL.map(([k, l]) => `<h2 class="sec">${t_(k)}</h2>
-      <div class="hg-g">${l.map(([j, r, s]) => `<button data-say="${hgId(s)}" aria-label="${j} ${r}"><b lang="ko">${j}</b><small>${r}</small></button>`).join("")}</div>`).join("")}</div>`;
+    // ㅇ is the one letter with two jobs, silent before a vowel and ng at the bottom: its cell also opens the two, each with its sound
+    const two = `<div class="hg-two" hidden><h3><b lang="ko">ㅇ</b>${t_("hg_two")}</h3><ul>${["아", "앙"].map((w, k) => { const x = hg(w); return `<li><b lang="ko">${w}</b><span>${t_("hg_two" + (k + 1))}<small>${reads(x)}</small></span>${sayBtn(x)}</li>`; }).join("")}</ul></div>`;
+    app.innerHTML = `${subTop(STEPS.length ? "#/learn" : "#/", t_("hangul_t"), true)}<div class="hg">${HANGUL.map(([k, l]) => `<h2 class="sec">${t_(k)}</h2>
+      <div class="hg-g">${l.map(([j, r, s]) => `<button data-say="${hgId(s)}" aria-label="${j} ${r}"${j === "ㅇ" ? ' data-two aria-expanded="false"' : ""}><b lang="ko">${j}</b><small>${r}</small></button>`).join("")}</div>${k === "hg_c" ? two : ""}`).join("")}</div>`;
   }
 
   /* ---------- progress to a file and back: what is kept in this browser, not the recordings ---------- */
@@ -721,7 +1012,8 @@
     done: idList(isItem), fav: idList(isSent), again: idList(isSent),
     log: byKey(isDay, (k, a) => [...new Set(a.filter(isItem))]),
     last: v => (sent(+v) || {}).cat ? String(+v) : null,
-    course: one("first"), lastFirst: v => FS_ALL.includes(+v) ? String(+v) : null,
+    level: one(...LEVELS), course: one("hangul", "first"), lastFirst: v => FS_ALL.includes(+v) ? String(+v) : null,
+    hgl: v => hglOk(JSON.parse(v)),
     first: v => { const o = JSON.parse(v), r = {}; for (const id of FS_ALL) if (o && [1, 2].includes(o[id])) r[id] = o[id]; return JSON.stringify(r); },
     guided: one("1"), remasked: one("1"), "show.tr": one("0", "1"), "show.rom": one("0", "1"), "show.read": one("0", "1"),
     rate: v => RATES.includes(+v) ? v : null, goalday: v => isDay(v) ? v : null,
@@ -771,7 +1063,7 @@
   /* ---------- how to use: what a learner wants to do, one folded card each; the first two are done in order, so their steps are numbered ---------- */
   function guide() {
     const ko = x => `<span lang="ko">${x}</span>`, open = k => t_("g_open", { x: t_(k) });
-    const go = goOn().href; // the sentence to go on with
+    const on = goOn(), go = on.s ? on.href : `#/free/${FS_ALL[0]}`; // the sentence to go on with; in Learn Hangul the first one of First steps
     // a card: its colour and icon, title, steps [chip, chip content, name as on the button, one line], the other buttons of that screen, where its button goes
     const cards = [
       [I.mic, "g1", [["round", I.play, t_("step_1"), t_("g1a")], ["", I.mic, t_("record"), t_("g1b")], ["", I.cmp, t_("compare"), t_("g1c")],
@@ -779,7 +1071,7 @@
         [[I.eye, "hide_hints"], [I.list, "list"], [I.mark, "save"], [`<span class="dd-b">1×${I.down}</span>`, "speed"], [I.loop, "repeat"], [I.cont, "autoplay"], [I.bulb, "tip"], [I.help, "rules_t"]], go, t_("g1_go")],
       [I.wave, "g2", [["ghost", I.wave, t_("q_sounds"), t_("g2a", { x: ko(PAIRS[0].title) })], ["round", I.play, t_("listen_choose"), t_("g2b", { n: ROUND })], ["green", I.check, t_("g2c_t"), t_("g2c")], ["", I.mic, t_("listen_repeat"), t_("g2d")]],
         null, "#/practice/sounds", open("q_sounds")],
-      [I.hangul, "g3", [["ghost", `<b lang="ko">ㄱ</b>`, t_("g3a_t"), t_("g3a", { x: ko("ㅏ") })], ["ghost", "<small>g/k</small>", t_("g3b_t"), t_("g3b")]], null, "#/hangul", open("hangul_t")],
+      [I.hangul, "g3", [STEPS.length && ["ghost", I.cap, t_("lh"), t_("g3l")], ["ghost", `<b lang="ko">ㄱ</b>`, t_("g3a_t"), t_("g3a", { x: ko("ㅏ") })], ["ghost", "<small>g/k</small>", t_("g3b_t"), t_("g3b")]], null, STEPS.length ? "#/learn" : "#/hangul", open(STEPS.length ? "lh" : "hangul_t")],
       [I.cards, "q_review", [["ghost", I.cards, t_("q_review"), t_("g4a", { n: 5, b: t_("j_not") })], ["ghost", I.eyeOff, t_("g4b_t"), t_("g4b")]], null, reviewSet().length ? "#/review" : go, open("q_review")],
       [I.mark, "g5", [["ghost", I.mark, t_("save"), t_("g5a")], ["ghost", I.list, t_("nav_saved"), t_("g5b", { a: t_("saved_sentences"), b: t_("saved_recordings") })], ["ghost", I.mic, t_("s_recordings"), t_("g5c", { mb: mb(REC_BYTES) })]], null, "#/saved", open("nav_saved")],
       [I.chart, "g6", [["ghost", I.check, t_("goal"), t_("g6a", { n: GOAL, h: t_("nav_home") })], ["ghost", I.chart, t_("nav_learning"), t_("g6b")], NATIVE && ["ghost", I.bell, t_("s_remind"), t_("g6c", { s: t_("settings") })]], null, "#/learning", open("nav_learning")],
@@ -812,7 +1104,7 @@
     app.innerHTML = `${subTop("#/", t_("settings"))}<div class="set">
       <h2>${t_("s_lang_display")}</h2><div class="box"><a href="#/settings/language">${I.globe}<b>${t_("s_app_lang")}</b><em>${T.name}</em>${I.fwd}</a>
         ${tog("tr", show.tr, I.trans, t_("s_show_tr"))}${T.read ? tog("read", show.read, I.speaker, t_("s_show_read")) : ""}${tog("rom", show.rom, I.aa, t_("s_show_rom"))}</div>
-      <h2>${t_("s_practice")}</h2><div class="box"><div class="it">${I.speaker}<b>${t_("s_audio")}</b>${rateSel("data-srate")}</div>
+      <h2>${t_("s_practice")}</h2><div class="box">${STEPS.length ? `<button data-lvset aria-haspopup="dialog">${I.hangul}<b>${t_("lv_set")}</b><em>${LEVELS.includes(ls.get("level")) ? t_("lv_v" + LEVELS.indexOf(ls.get("level"))) : ""}</em>${I.fwd}</button>` : ""}<div class="it">${I.speaker}<b>${t_("s_audio")}</b>${rateSel("data-srate")}</div>
         ${NATIVE ? `${tog("remind", set.remind, I.bell, t_("s_remind"))}<div class="it sub"${set.remind ? "" : " hidden"}><b>${t_("s_remind_time")}</b><input type="time" data-set="time" value="${esc(set.time || "20:00")}" hidden><button type="button" class="dd-b" data-time aria-haspopup="dialog" aria-label="${t_("s_remind_time")}"><span>${esc(set.time || "20:00")}</span>${I.down}</button></div>` : ""}</div>
       <h2>${t_("s_storage")}</h2><div class="box">${link("#/settings/recordings", I.mic, t_("s_recordings"), useNow)}
         ${NATIVE && set.update ? `<div class="it dl">${I.dl}<b>${t_("s_downloads")}</b>${sel('data-set="update"', UPDATES.map(v => [v, t_("up_" + v)]), set.update, t_("s_downloads"))}</div>` : ""}
@@ -908,24 +1200,30 @@
   const trail = []; // pages visited, so a back arrow goes back instead of adding a page
   function route() {
     if (first) return drawFirst(); // no page before the language
-    contStop(); stopAll(); stopRec(); stopMine(); if (view) clearTimeout(view.timer); quiz = null; qAudio.pause(); sayAudio.pause(); dropSheet();
-    const h = here();
-    // a new learner (nothing practised, nothing opened) starts First steps
-    if (h === "#/" && FS_ALL.length && !demo && !ls.get("guided") && !ls.get("last") && !store.get("done").length && !Object.keys(log.get()).length) {
-      ls.set("guided", "1"); ls.set("course", "first"); location.replace(`#/first/${fsUp()}`); return;
-    }
+    hush(); dropSheet();
+    const h = here(), start = !entered; entered = true;
+    // the app was closed in the middle of the quick check: it opens there again. From there back leads to the question before it
+    if (start && h === "#/" && fresh() && ls.get("level") === "some") { location.replace("#/check"); return; }
+    if (h !== `#/learn/${hEnded}`) hEnded = 0; // a step's result is shown once, until it is left
     if (trail[trail.length - 2] === h) trail.pop(); else if (trail[trail.length - 1] !== h) trail.push(h);
     draw(h);
     window.scrollTo(0, 0);
     if (view) paint();
   }
+  // nothing sounds, records or waits any more
+  function hush() { contStop(); stopAll(); stopRec(); stopMine(); if (view) clearTimeout(view.timer); quiz = ear = null; qAudio.pause(); sayAudio.pause(); }
+  let entered = false; // a page was shown since the app was opened
   function draw(h) { // the page for this address
-    const [, a, b, c] = h.slice(1).split("/"), favs = a === "fav" ? store.get("fav").slice().reverse().map(sent).filter(Boolean) : [];
+    const [, a, b, c, d] = h.slice(1).split("/"), lv = !a && fresh(), favs = a === "fav" ? store.get("fav").slice().reverse().map(sent).filter(Boolean) : [];
     view = null; let nav = "home", bare = true;
-    if (a === "c" && C.cats.some(x => x.id === b)) { const k = C.cats.find(x => x.id === b); study({ title: esc(k.tr), items: byCat(b), base: `#/c/${b}`, back: `#/g/${k.group}`, sel: +c, cat: b }); }
+    if (a === "first" && FS_ALL.includes(+b) && fresh()) follow("first"); // someone new who comes by a link begins what they open
+    if (lv) { bare = false; levels(); } // someone new: how much Hangul they read, before home
+    else if (a === "c" && C.cats.some(x => x.id === b)) { const k = C.cats.find(x => x.id === b); study({ title: esc(k.tr), items: byCat(b), base: `#/c/${b}`, back: `#/g/${k.group}`, sel: +c, cat: b }); }
     else if ((a === "first" || a === "free") && FS_ALL.includes(+b)) study({ title: t_("fs"), items: FS_ALL.map(sent), base: `#/${a}`, back: "#/first", sel: +b, fs: true, g: a === "first" ? "listen" : null }); // guided, or the ordinary page over the same twelve
     else if ((a === "first" || a === "free") && FS_ALL.length) fsList();
     else if (a === "review" && reviewSet().length) study({ title: t_("q_review"), items: reviewSet().map(sent), base: "#/review", back: "#/", sel: +b, hide: true, inOrder: true });
+    else if (a === "learn" && STEPS.length) { if (b === "end" && !hLeft().length) hEnd(); else if (STEPS.some(x => x.n === +b)) hStep(+b, c, +d || 0); else hList(); }
+    else if (a === "check" && STEPS.length) check();
     else if (a === "hangul") hangul();
     else if (favs.length) study({ title: t_("nav_saved"), items: favs, base: "#/fav", back: "#/saved", sel: +b });
     else if (a === "am" && b) amView(b, c);
@@ -940,7 +1238,7 @@
       else if (a === "ask") { nav = a; ask(); }
       else home();
     }
-    document.body.className = `v-${a === "first" ? "fs" : a || "home"}${bare ? " bare" : ""}${view && !view.mini ? " v-study" : ""}`;
+    document.body.className = `v-${lv ? "level" : a === "first" ? "fs" : a || "home"}${bare ? " bare" : ""}${view && !view.mini ? " v-study" : ""}`;
     document.querySelectorAll("[data-nav]").forEach(el => { const on = el.dataset.nav === nav; el.classList.toggle("on", on); on ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current"); });
   }
 
@@ -996,7 +1294,7 @@
   }
   function stopAll() { audio.pause(); loaded = ""; setPlay(false); }
   function ensure() { const u = curUrl(); if (loaded !== u) { audio.src = u; loaded = u; } audio.defaultPlaybackRate = audio.playbackRate = pr(); audio.loop = looping(); }
-  const looping = () => opt.loop && !(view && (view.mini || view.g)); // the repeat button is on the ordinary page only
+  const looping = () => opt.loop && !(view && (view.mini || view.g || view.h)); // the repeat button is on the ordinary page only
   function hear() { // the original, on from where it was stopped or from its start
     stopMine(); if (view.added) { view.added = null; $(".detail .added").remove(); }
     const p = view.p; if (loaded !== curUrl()) { ensure(); if (p > 0 && p < 1) seekTo(p); } else ensure();
@@ -1080,7 +1378,7 @@
   }
   ["play", "pause", "seeked", "loadedmetadata"].forEach(ev => audio.addEventListener(ev, tick));
   audio.addEventListener("ended", () => { if (!audio.loop) { setPlay(false); if (view) view.p = 0; } cancelAnimationFrame(raf); paint(); if (cont && !cont.gap) contGap(); else if (view && view.g === "listen" && loaded === curUrl()) gSay(); });
-  audio.addEventListener("error", () => { if (!view || loaded !== curUrl()) return; loaded = ""; setPlay(false); if (view.g) gFail(); }); // forgotten, so that playing it again asks for it again
+  audio.addEventListener("error", () => { if (!view || loaded !== curUrl()) return; loaded = ""; setPlay(false); if (view.g) gFail(); else if (view.h) hMute(); }); // forgotten, so that playing it again asks for it again
 
   /* ---------- continuous listening: each sentence twice, a pause to say it back, then the next ---------- */
   const CONT_TIMES = 2;
@@ -1294,17 +1592,23 @@
     }
     const fs = on("[data-fs]"); if (fs) { // First steps: its list, and the sheets at its ends
       const v = fs.dataset.fs, added = +fs.dataset.added || null;
-      if (v === "start") { ls.set("course", "first"); ls.set("guided", "1"); location.hash = `#/first/${fsUp()}`; }
+      if (v === "start") location.hash = toFirst();
       else if (v === "leave") { ls.del("course"); draw(here()); window.scrollTo(0, 0); }
       else closeSheet(() => { if (v === "home" || v === "topic") location.hash = v === "home" ? "#/" : `#/c/${C.cats[0].id}`; else select(+v, false, added); });
       return;
     }
+    const lv = on("[data-lv]"); if (lv) return levelPick(lv.dataset.lv);
+    if (on("[data-lvset]")) return openLevels();
+    const ll = on("[data-lvl]"); if (ll) { closeSheet(() => levelSet(ll.dataset.lvl)); return; }
+    const ck = on("[data-ck]"); if (ck) return checkGo(ck.dataset.ck);
+    const eb = on("[data-e]"); if (eb && ear) return earAct(eb.dataset.e);
+    const hb = on("[data-h]"); if (hb) return hAct(hb.dataset.h);
     if (on("[data-shareapp]")) { shareApp(); return; }
     if (on("[data-reset]")) { askOk(t_("reset_q"), t_("reset_ok"), resetApp); return; }
     if (on("[data-clear]")) { askOk(t_("s_rec_ask"), t_("delete"), () => recs.clear().then(useText)); return; }
     if (rec && view && view.g && on("[data-say], [data-rec]")) return; // nothing else sounds in a guided recording
     const rk = on("[data-rec]"); if (rk) { if (view) { stopAll(); stopMine(); } recs.all().then(l => { const r = l.find(x => x.k === +rk.dataset.rec); if (!r) return; URL.revokeObjectURL(sayAudio.src); sayAudio.src = URL.createObjectURL(r.blob); sayAudio.playbackRate = 1; sayAudio.play().catch(() => {}); }); return; }
-    const say = on("[data-say]"); if (say) { if (view) { stopAll(); stopMine(); } sayAudio.src = src(pid(say.dataset.say), file()); sayAudio.defaultPlaybackRate = sayAudio.playbackRate = pr(); sayAudio.play().catch(() => {}); return; }
+    const say = on("[data-say]"); if (say) { if (say.hasAttribute("data-two")) { say.setAttribute("aria-expanded", "true"); $(".hg-two").hidden = false; } if (view) { stopAll(); stopMine(); } sayAudio.src = src(pid(say.dataset.say), file()); sayAudio.defaultPlaybackRate = sayAudio.playbackRate = pr(); sayAudio.play().catch(() => {}); return; }
     if (quiz) {
       const q = on("[data-q], [data-qpick], [data-qm]"); if (!q) return;
       if (q.dataset.qpick !== undefined) quizPick(+q.dataset.qpick);
@@ -1327,7 +1631,7 @@
       case "play":
         if (cont) { contStop(); audio.pause(); setPlay(false); break; }
         if (loaded === curUrl() && !audio.paused) { audio.pause(); setPlay(false); }
-        else if (opt.cont && !view.mini && !view.g) { cont = { n: 1, gap: null }; contPlay(); }
+        else if (opt.cont && !view.mini && !view.g && !view.h) { cont = { n: 1, gap: null }; contPlay(); }
         else { sayAudio.pause(); hear(); }
         break;
       case "hide": // in review only for this visit; elsewhere kept for the next sentences
@@ -1355,6 +1659,7 @@
     if (el.matches("[data-srate]")) { setRate(+el.value); return; }
     if (el.matches("[data-impf]")) { if (el.files[0]) importProgress(el.files[0]); return; }
     if (el.matches("[data-qrate]")) { setRate(+el.value); quizSay(); return; }
+    if (el.matches("[data-erate]")) { setRate(+el.value); earSay(); return; }
     if (el.matches("[data-take]")) { stopMine(); picked = +el.value; if (view.g) { stopAll(); gTo("cmp"); } else { view.judge = null; renderRec(); } prepTake(); return; } // another take: compare it again before judging
     if (el.matches("[data-rate]") && view) {
       const was = file(), playing = loaded && !audio.paused;
