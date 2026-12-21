@@ -40,12 +40,13 @@ h1,h2,h3{font-family:var(--head);font-weight:600;line-height:1.25;text-wrap:bala
 .v-saved .sc-ridge{top:116px}
 .v-study .sc-plum{top:60px;width:31%}
 .v-study .sc-ridge{top:110px}
-.v-study:has(.steps) .sc-plum{top:108px}
-.v-study:has(.steps) .sc-ridge{top:156px} /* the first sentence's step chips sit above the picture, not on it */
+.v-study:has(.steps) .sc-plum{top:120px}
+.v-study:has(.steps) .sc-ridge{top:168px} /* the four steps sit above the picture, not on it */
 .v-am .scene,.v-search .scene,.v-fav:not(.bare) .sc-plum{display:none}
 .v-settings .sc-plum,.v-info .sc-plum{top:0;width:30%}
+.v-fs:not(.v-study) .sc-plum,.v-free:not(.v-study) .sc-plum{top:0;width:25%} /* it ends above the first line of the list */
 .v-ask .sc-plum{width:30%} /* below the top bar, like the other tabs */
-.v-settings .sc-ridge,.v-info .sc-ridge,.v-ask .sc-ridge{display:none}
+.v-settings .sc-ridge,.v-info .sc-ridge,.v-ask .sc-ridge,.v-fs:not(.v-study) .sc-ridge,.v-free:not(.v-study) .sc-ridge{display:none}
 .top,main,.nav{position:relative;z-index:1}
 
 /* header and bottom menu */
@@ -68,6 +69,7 @@ main{flex:1;display:flex;flex-direction:column;padding:0 var(--pad) 24px}
 .btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:54px;padding:8px 14px;border-radius:10px;border:1.5px solid var(--accent);background:var(--accent);color:#FFF9F0;font-weight:500;font-size:17px;line-height:1.25;text-align:center}
 .btn.line{background:var(--card);color:var(--accent)}
 .btn:active{filter:brightness(.94)}
+.btn .ic svg{width:20px;height:20px;fill:currentColor;stroke:none}
 .search{display:flex;align-items:center;gap:12px;height:50px;padding:0 14px;border:1px solid #A89985;border-radius:10px;background:var(--card);color:var(--soft);font-size:15.5px}
 .search svg{width:21px;height:21px}
 .search span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -101,10 +103,10 @@ main{flex:1;display:flex;flex-direction:column;padding:0 var(--pad) 24px}
 .v-home .top{border-bottom-color:transparent}
 .v-home .scene{display:none}
 .hero{position:relative;z-index:0;margin:0 calc(var(--pad)*-1);padding:6px var(--pad) 38px;min-height:clamp(190px,28vh,240px)}
-.h-art{position:absolute;z-index:-1;inset:0;width:100%;height:100%;object-fit:cover;object-position:right 78%;pointer-events:none}
+.h-art{position:absolute;z-index:-1;inset:auto 0 0;width:100%;height:min(100%,66.7vw);object-fit:cover;object-position:right 78%;pointer-events:none} /* on a phone the whole picture (3:2) at the bottom, however tall the words make the header: made larger, its branch would run into them */
 .hero h1{font:600 31px/1.25 var(--ko);color:var(--ink)}
 .hero>*:not(.h-art,.h-cta){max-width:58%}
-.h-now{margin-top:2px;font-size:15px;font-weight:500;line-height:1.35;color:var(--soft)}
+.h-now{margin-top:2px;font-size:15px;font-weight:500;line-height:1.35;color:var(--soft);text-wrap:balance}
 .goal{display:flex;flex-direction:column;gap:4px;margin-top:12px}
 .goal span:first-child{font-size:15px}
 .plums{display:flex;gap:6px}
@@ -116,8 +118,20 @@ main{flex:1;display:flex;flex-direction:column;padding:0 var(--pad) 24px}
 .h-bar{height:4px;margin:0 2px;background:rgba(160,140,115,.28)}
 .h-go{width:auto;display:inline-flex;min-height:46px;padding:0 15px;gap:8px;border-radius:10px;font:600 15.5px/1.2 var(--body);white-space:nowrap}
 .h-go svg{width:20px;height:20px}
+.h-n{margin:-2px 2px 0;font-size:13.5px;color:var(--soft);text-shadow:0 0 3px #FAF5EB,0 0 6px #FAF5EB,0 0 10px #FAF5EB}
 .surface{position:relative;z-index:1;flex:1;margin:-22px calc(var(--pad)*-1) 0;padding:22px var(--pad) 10px;border-radius:22px 22px 0 0;background:var(--grain);box-shadow:0 -1px 0 rgba(120,90,60,.07)}
 .h2s{font:600 19px/1.3 var(--body);letter-spacing:-.01em}
+.fs-card{margin-bottom:22px;padding:14px 12px 4px 16px;border:1px solid var(--line);border-radius:13px;background:var(--card)}
+.fs-card>small{display:block;font:600 12px/1.3 var(--body);letter-spacing:.12em;text-transform:uppercase;color:var(--soft)}
+.fs-card>b{display:block;margin-top:4px;font:600 17.5px/1.35 var(--head)}
+.fs-card>p{margin-top:2px;font-size:14.5px;line-height:1.4;color:var(--soft);text-wrap:pretty}
+.fs-dots{display:flex;align-items:center;gap:8px;margin-top:12px}
+.fs-dots>:last-child{margin-left:4px;font-size:14px;color:var(--soft)}
+.fs-cur{display:block;margin-top:10px}
+.fs-cur .ko{display:block;font:600 24px/1.3 var(--ko)}
+.fs-cur .tr{display:block;margin-top:1px;font-size:14.5px;line-height:1.35;color:var(--soft)}
+.fs-to{display:flex;align-items:center;justify-content:flex-end;gap:3px;min-height:44px;font-size:14.5px;color:var(--soft)}
+.fs-to svg{width:16px;height:16px}
 .quick{display:grid;grid-template-columns:repeat(4,1fr);margin-top:14px}
 .quick a{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:13.5px;line-height:1.25;text-align:center;color:var(--ink)}
 .quick span{display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:12px}
@@ -160,6 +174,10 @@ main{flex:1;display:flex;flex-direction:column;padding:0 var(--pad) 24px}
 .g-t b{display:block;font:600 18.5px/1.3 var(--head)}
 .g-t small{display:block;font-size:14.5px;line-height:1.35;color:var(--soft)}
 .g-list em{flex:none;font-style:normal;font-size:14.5px;color:var(--soft);font-variant-numeric:tabular-nums}
+.courses{margin-bottom:14px}
+.courses .g-pic,.courses .g-pic span{display:flex;align-items:center;justify-content:center}
+.courses .g-pic span{width:52px;height:52px;border-radius:12px}
+.courses .g-pic svg{width:28px;height:28px;stroke-width:1.5}
 .g-am{flex:none;width:104px;font:600 21px/1.2 var(--ko);color:var(--accent)}
 .g-am small{display:block;font-size:12.5px;font-weight:400;color:var(--soft)}
 .am .g-t b{font-size:16px;font-weight:500}
@@ -272,12 +290,14 @@ main{flex:1;display:flex;flex-direction:column;padding:0 var(--pad) 24px}
 .tip summary svg:last-child{width:18px;height:18px;transition:transform .2s}
 .tip[open] summary svg:last-child{transform:rotate(180deg)}
 .tip p,.rules li,.q-tip{word-break:keep-all;overflow-wrap:anywhere}
-.tip p{padding:0 14px 13px;font-size:15.5px;line-height:1.55}
+.tip p{padding:0 14px 13px;font-size:15.5px;line-height:1.55;text-wrap:pretty}
 .has .tip{background:none;border-bottom:1px solid var(--line);border-radius:0;margin-top:2px}
 .has .tip summary,.has .tip p{padding-left:4px;padding-right:4px}
 .dock{position:sticky;bottom:0;z-index:3;margin:0 calc(var(--pad)*-1);padding:10px var(--pad) env(safe-area-inset-bottom);background:var(--paper)}
 .acts{display:flex;gap:10px}
 .acts .btn{font-family:var(--head);font-weight:600}
+.acts .btn:not(:only-child){gap:8px;padding:8px} /* two side by side keep their names on one line */
+.dock>.acts:last-child{margin-bottom:max(0px,14px - env(safe-area-inset-bottom))} /* nothing under the button: it keeps off the edge of the screen */
 .rec-on{background:#8C2E1F;border-color:#8C2E1F}
 .rec-t{font:500 16px var(--body);font-variant-numeric:tabular-nums}
 .d-nav{display:grid;grid-template-columns:1fr auto 1fr;margin-top:8px;border-top:1px solid var(--line)}
@@ -322,17 +342,128 @@ main{flex:1;display:flex;flex-direction:column;padding:0 var(--pad) 24px}
 .q-end{display:flex;gap:10px;margin-top:24px}
 .q-end .btn{font-size:16px}
 
-/* the first sentence: its three steps */
-.steps{display:flex;justify-content:center;gap:6px;margin-top:12px;font-size:14px;color:var(--soft);list-style:none} /* an ol: without this Safari draws its own 1. 2. 3. beside the chips */
-.steps li{padding:5px 12px;border:1px solid var(--line);border-radius:999px;white-space:nowrap}
-.steps .on{border-color:var(--accent);color:var(--accent);font-weight:600}
-.steps .ok{border-color:#C9D1B5;color:#55653D}
+/* with a sentence: the situation it is said in, the one thing to do, the reason (folded), and letters not met before */
+.sit{max-width:19em;margin-bottom:6px;font:italic 500 16px/1.4 var(--head);color:var(--soft);text-wrap:balance}
+.act{margin-top:8px;border-radius:10px;background:var(--tint)}
+.act.ord{margin:0 0 10px} /* on the ordinary page: above the original, so it stays in sight after recording */
+.act-l{display:flex;align-items:flex-start;gap:10px;padding:13px 14px;font-size:16.5px;line-height:1.55}
+.act-l>svg{width:22px;height:22px;margin-top:2px;color:var(--accent)}
+.act-l>span{text-wrap:pretty}
+.act-l i{font-family:var(--head);color:var(--accent)}
+.syl{display:inline-flex;align-items:center;gap:4px;margin:0 1px;padding:0 7px 0 9px;border:1px solid #D9A99A;border-radius:8px;background:var(--card);color:var(--accent);font:600 18px/1.45 var(--ko);vertical-align:-1px}
+.syl svg{width:16px;height:16px}
+.nw{white-space:nowrap}
+.why{margin-top:-9px}
+.why summary{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 14px 0 46px;color:var(--accent);cursor:pointer;list-style:none}
+.why summary::-webkit-details-marker{display:none}
+.why summary b{font:600 15.5px/1.3 var(--head)}
+.why summary svg{width:16px;height:16px}
+.why p{padding:0 14px 12px 46px;font-size:15px;line-height:1.55;text-wrap:pretty}
+.nl{margin-top:8px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.nl summary{display:flex;align-items:center;gap:10px;min-height:46px;padding:0 14px;cursor:pointer;list-style:none}
+.nl summary::-webkit-details-marker{display:none}
+.nl summary>svg:first-child{width:21px;height:21px;color:var(--accent)}
+.nl summary b{font:600 16px/1.3 var(--head)}
+.nl summary span{flex:1;font:600 18px/1.3 var(--ko);color:var(--accent);word-spacing:.15em}
+.nl summary>svg:last-child{width:18px;height:18px;color:var(--soft)}
+.why[open] summary svg,.nl[open] summary>svg:last-child,.prev-r[open] summary>svg:last-child{transform:rotate(180deg)}
+.nl-c{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:8px;margin:2px 14px 0}
+.nl-c button{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;padding:11px 4px 8px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.nl-c button:active{background:var(--tint)}
+.nl-c b{font:600 28px/1.25 var(--ko)}
+.nl-c small{font-size:14px;color:var(--soft)}
+.nl-c svg{position:absolute;top:6px;right:6px;width:14px;height:14px;color:var(--soft)}
+.nl p{margin:8px 14px 12px;font-size:14.5px;line-height:1.5;color:var(--soft);text-wrap:pretty}
+.nl p i{font-family:var(--head)}
+
+/* First steps, guided: its four steps, the done ones ticked, as in the lists of the course */
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:10px;font-size:13.5px;line-height:1.2;color:var(--soft);text-align:center;list-style:none} /* an ol: without this Safari draws its own 1. 2. 3. beside them */
+.steps li{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px}
+.steps li+li::before{content:"";position:absolute;top:12px;left:calc(-50% + 16px);right:calc(50% + 16px);height:1px;background:#CDBBA3}
+.steps i,.fd{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border:1px solid #CDBBA3;border-radius:50%;background:var(--paper);font:600 12.5px/1 var(--body)}
+.steps i svg,.fd svg{width:15px;height:15px;stroke-width:2.6}
+.steps .on{color:var(--accent);font-weight:600}
+.steps .on i{border-color:var(--accent);background:var(--accent);color:#FFF9F0}
+.steps .ok{color:#55653D}
+.steps .ok i,.fd.ok{border-color:var(--me);background:#EDF0E2;color:#55653D}
+.fd.on{border-color:var(--accent)}
+.fd.on::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.added{position:relative;display:flex;align-items:center;gap:7px;width:fit-content;max-width:100%;margin:4px auto 2px;padding:5px 12px;border-radius:999px;background:#F1E6D6;font-size:14px;line-height:1.35}
+.added svg{width:17px;height:17px;color:var(--accent)}
+.np .snd:not(.mine) .play{display:none} /* the big button plays; the waveform only shows where it is */
+.np .player{padding-left:4px}
+.np .wave{cursor:default;touch-action:auto}
+.cpt .sit,.cpt .say-it .tr{display:none} /* from comparing on, the original and my voice fit on the first screen */
+.cpt .say-it{padding-top:12px;padding-bottom:12px}
+.cpt .sounds{margin-top:6px}
+.cpt .say-it .ko{font-size:calc(var(--fs)*.8)}
+.lock .sounds,.lock .syl,.lock .nl,.lock .opts,.lock .prev-r,.lock .freel{opacity:.38}
+.note{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid #E2B7A9;border-radius:12px;background:#FBEDE6;font-size:14.5px;line-height:1.4;color:var(--soft)}
+.note svg{width:22px;height:22px;color:var(--accent)}
+.note span{text-wrap:pretty}
+.note b{font-weight:600;color:var(--ink)}
+.dock .note{margin-bottom:10px}
+.m-err{margin-top:4px}
+.a-err{align-items:flex-start;margin:8px 0;padding:12px 14px}
+.a-err b{display:block;font-size:15.5px}
+.prev-r summary{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 4px;cursor:pointer;list-style:none}
+.prev-r summary::-webkit-details-marker{display:none}
+.prev-r summary svg{width:20px;height:20px;color:var(--me)}
+.prev-r summary b{flex:1;font:600 16px/1.3 var(--head)}
+.prev-r em{min-width:24px;padding:1px 7px;border-radius:999px;background:#EDF0E2;color:#55653D;font-size:13.5px;font-style:normal;font-weight:600;text-align:center}
+.prev-r summary>svg:last-child{width:18px;height:18px;color:var(--soft)}
+.prev-r .rows{padding:0 4px}
+.freel{display:block;width:fit-content;min-height:44px;margin:0 auto;padding:12px 10px 0;color:var(--soft);font-size:14.5px;text-decoration:underline;text-decoration-color:#C9B8A2;text-underline-offset:3px}
+/* say it: the ring runs out while the learner speaks; nothing is recorded */
+.say-now{display:flex;align-items:center;gap:12px;min-height:64px;padding:0 2px}
+.say-now>span:nth-child(2){flex:1;min-width:0}
+.rg{position:relative;flex:none;display:flex;align-items:center;justify-content:center;width:54px;height:54px;color:var(--accent)}
+.rg svg{width:27px;height:27px}
+.rg svg:first-child{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.rg circle{stroke:#EADFCF;stroke-width:3}
+.rg .fg{stroke:var(--accent);stroke-dasharray:176;animation:runout var(--ms) linear var(--at) both}
+@keyframes runout{to{stroke-dashoffset:176}}
+.say-now b{display:block;font:600 18px/1.3 var(--head)}
+.say-now small{display:flex;align-items:center;gap:5px;margin-top:2px;font-size:14px;color:var(--soft);white-space:nowrap}
+.say-now small svg{width:15px;height:15px}
+.say-now button{flex:none;display:flex;align-items:center;gap:5px;min-height:44px;padding:0 2px;color:var(--accent);font-size:14.5px;font-weight:500;white-space:nowrap}
+.say-now button svg{width:18px;height:18px}
+
+/* First steps: the list of its twelve sentences */
+.fs-sum{display:flex;align-items:center;gap:12px;margin:16px 0 2px;font-size:15px;color:var(--soft)}
+.fs-sum .bar{flex:1}
+.fs-in{margin-top:12px;font-size:15.5px;line-height:1.45;color:var(--soft);text-wrap:pretty}
+.fs-did{display:flex;align-items:center;gap:12px;margin-top:16px;padding:12px 14px;border-radius:12px;background:#EDF0E2}
+.fs-did .fd{width:34px;height:34px}
+.fs-did .fd svg{width:18px;height:18px;stroke-width:2.4}
+.fs-did b{display:block;font-weight:600;line-height:1.3;color:#55653D}
+.fs-did small{display:block;font-size:15px;color:var(--soft)}
+.fs-g{margin-top:20px}
+.fs-g h2{display:flex;align-items:baseline;gap:10px;font-size:19px}
+.fs-g h2 i{margin-left:auto;font:500 14px/1.3 var(--body);color:var(--soft)}
+.fs-g>p{margin-top:2px;font-size:15px;line-height:1.4;color:var(--soft);text-wrap:pretty}
+.fs-g .row{gap:12px}
+.pill{flex:none;display:flex;align-items:center;min-height:36px;padding:0 14px;border-radius:999px;background:var(--accent);color:#FFF9F0;font-size:14.5px;font-weight:500}
+.fs-g>.fs-pair{display:flex;gap:10px;margin:8px 0 14px;padding:11px 14px;border-radius:10px;background:var(--tint);line-height:1.5;color:var(--ink)}
+.fs-pair>svg{width:21px;height:21px;margin-top:1px;color:var(--accent)}
+.fs-g+.skip{margin:10px 0 8px}
+/* its ends, in a sheet */
+.fs-ok{display:flex;flex-direction:column;align-items:center;gap:4px;padding:22px 0 8px;color:var(--soft);text-align:center}
+.fs-ok span{display:flex;align-items:center;justify-content:center;width:62px;height:62px;border-radius:50%;background:#EDF0E2;color:#55653D}
+.fs-ok svg{width:34px;height:34px;stroke-width:2.2}
+.fs-gl{text-align:center;font-size:15.5px;color:var(--soft)}
+.fs-next{margin-top:14px;padding:14px 16px;border-radius:12px;background:var(--tint)}
+.fs-next small{display:block;font:600 12px/1.3 var(--body);letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.fs-next b{display:block;margin-top:4px;font:600 19px/1.3 var(--head);text-wrap:balance}
+.fs-next b [lang=ko]{font-family:var(--ko)}
+.fs-next p{margin-top:2px;font-size:15px;line-height:1.45;color:var(--soft)}
 
 /* after comparing: the learner's own judgement; at the end of a topic, the next one */
-.judge{margin-top:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
-.judge p{text-align:center;font:600 16px/1.4 var(--head)}
+.judge{margin-top:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);outline:0}
+.judge p{text-align:center;font:600 16px/1.4 var(--head);text-wrap:balance}
 .judge div,.gd-r div,.gd-b{display:flex;gap:10px;margin-top:10px}
 .judge .btn,.gd-r .btn,.gd-b .btn,.t-done .btn{min-height:46px;font-size:16px}
+.gd-b .btn{padding:8px}
 .t-done{margin-top:10px;padding:12px 14px;border-radius:12px;background:var(--tint)}
 .t-done b{display:flex;align-items:center;gap:6px;margin-bottom:8px;font:600 17px/1.3 var(--head);color:var(--accent)}
 .t-done b svg{width:20px;height:20px;stroke-width:2.2}
@@ -410,7 +541,6 @@ ol.ab-l{list-style:decimal}
 .lv-note{margin-top:16px;text-align:center;font-size:14.5px;color:var(--soft)}
 .ln-e{display:flex;gap:9px;margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--tint);font-size:15px;line-height:1.45}
 .ln-e svg{width:20px;height:20px;margin-top:1px;color:var(--accent)}
-.v-first .acts:last-child{margin-bottom:12px}
 .skip{display:block;width:100%;min-height:44px;margin-top:4px;color:var(--soft);font-size:15px;text-decoration:underline;text-decoration-color:#C9B8A2;text-underline-offset:3px}
 
 /* how to use: one folded card for each thing a learner wants to do; inside, the buttons as they look on that screen */

@@ -10,6 +10,7 @@
   const ls = {
     get(k) { if (demo) return null; try { return localStorage.getItem("hanam." + k); } catch { return null; } },
     set(k, v) { if (!demo) try { localStorage.setItem("hanam." + k, v); } catch {} },
+    del(k) { if (!demo) try { localStorage.removeItem("hanam." + k); } catch {} },
   };
   const store = {
     get(k) { if (demo) return [...(mem[k] || [])]; try { return JSON.parse(ls.get(k)) || []; } catch { return []; } },
@@ -19,6 +20,9 @@
 
   /* ---------- language: the chosen one, else the phone's, else English ---------- */
   const C = window.CONTENT; // C.langs: for each language the size of its file and the words of the first screen, which comes before that file
+  // First steps: twelve sentences in three groups. Five of them are in no topic and come apart from the others, which go by topic
+  const FIRST = C.first || { groups: [], sentences: [] }, FS_ALL = FIRST.groups.flatMap(g => g.s);
+  const TOPICS = C.sentences, SENTS = [...TOPICS, ...FIRST.sentences], sent = id => SENTS.find(s => s.id === id);
   const LANGS = [...document.querySelectorAll("link[data-lang]")].map(l => ({ code: l.dataset.lang, name: l.title, src: l.getAttribute("href") }));
   const EN = LANGS.find(l => l.code === "en");
   const here = () => location.hash.length > 1 ? location.hash : "#/"; // the page's address, home when there is none
@@ -47,7 +51,7 @@
     document.head.append(t);
   });
   // a language comes by itself, so its file can be older or newer than the content and this code: English stands in for what it lacks
-  const lacks = L => [["s", C.sentences], ["pairs", C.pairs], ["w", C.pairs.flatMap(p => p.sets.flat())], ["groups", C.groups], ["cats", C.cats]].some(([k, l]) => l.some(x => !(L[k] || {})[x.id]));
+  const lacks = L => [["s", SENTS], ["pairs", C.pairs], ["w", C.pairs.flatMap(p => p.sets.flat())], ["groups", C.groups], ["cats", C.cats]].some(([k, l]) => l.some(x => !(L[k] || {})[x.id]));
   async function ready(l) { // the language, downloaded first when the app does not have it, and English beside it where it is needed
     if (!langs[l.code] && !onPhone(l)) await fetchLang(l);
     const en = FETCHES && l !== EN ? loadLang(EN).catch(() => {}) : null, L = await loadLang(l);
@@ -63,21 +67,23 @@
     T = L; BRAND = T.ui.brand;
     document.documentElement.lang = T.code;
     document.title = `${BRAND} · ${t_("doc_title")}`;
-    // sit: the situation a sentence is said in; act: the one thing to do when saying it (only some sentences have them)
-    for (const x of C.sentences) { const [tr = "", tip = "", read = ""] = word("s", x.id) || []; x.tr = tr; x.tip = tip; x.read = read; x.sit = word("sit", x.id) || ""; x.act = word("act", x.id) || ""; }
+    // sit: the situation a sentence is said in; act: the one thing to do when saying it; judge: the question about it after comparing; nl: the letters new in it (only some sentences have them)
+    for (const x of SENTS) { const [tr = "", tip = "", read = ""] = word("s", x.id) || []; Object.assign(x, { tr, tip, read }); for (const k of ["sit", "act", "judge", "nl"]) x[k] = word(k, x.id) || ""; }
     for (const p of C.pairs) { [p.tr = p.ko, p.tip = ""] = word("pairs", p.id) || []; for (const w of p.sets.flat()) { const [tr = "", , read = ""] = word("w", w.id) || []; w.tr = tr; w.read = read; } }
     for (const g of C.groups) g.tr = word("groups", g.id) || g.ko;
-    for (const c of C.cats) c.tr = word("cats", c.id) || c.ko;
+    for (const c of C.cats) c.tr = (word("cats", c.id) || c.ko).replace(/ · /g, "\u00a0· "); // a line never starts with the dot
     Object.assign(show, { tr: ls.get("show.tr") !== "0", rom: ls.get("show.rom") ? ls.get("show.rom") === "1" : !T.read, read: T.read && ls.get("show.read") !== "0" });
   }
 
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const byCat = id => C.sentences.filter(s => s.cat === id);
+  const parts = t => t.includes("·") ? t.replace(/ /g, "\u00a0").replace(/·\u00a0/g, "· ") : t; // a name with dots breaks after a dot, not inside a part
+  const byCat = id => TOPICS.filter(s => s.cat === id);
+  const at = s => s.cat ? `#/c/${s.cat}/${s.id}` : `#/free/${s.id}`; // a sentence's page: in its topic, or among First steps when it has none
   const fmt = t => { t = isFinite(t) ? t : 0; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`; };
   const fmtD = t => fmt(t > 0 ? Math.max(1, Math.round(t)) : 0); // a whole length, rounded
   // for search: no Vietnamese marks, and no dots between syllables, so a romanization copied as a·ni·yo finds aniyo
   const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").replace(/[·‧・]/g, "").toLowerCase().normalize("NFC");
-  const AV = "21b43e8a"; // version of the audio folder, filled in by .githooks/stamp.js
+  const AV = "49610840"; // version of the audio folder, filled in by .githooks/stamp.js
   const src = (id, speed) => typeof id === "string" ? `audio/w/${id}_${speed}.mp3?v=${AV}` : `audio/${String(id).padStart(3, "0")}_${speed}.mp3?v=${AV}`;
   const pid = v => /^\d+$/.test(v) ? +v : v; // ids in the page: numbers for sentences, w001 for words
   // the recording an item plays: its own id, unless it names another (an item learned under one id can use a sound recorded for another)
@@ -113,16 +119,15 @@
   const sentOnly = a => (a || []).filter(x => typeof x === "number"); // the daily count is sentences; words of the tricky sounds are not
   function setDone(id, on) { const a = store.get("done").filter(x => x !== id); if (on) a.push(id); store.set("done", a); log.put(id, on); rev = null; }
   const countDone = list => { const d = new Set(store.get("done")); return list.filter(s => d.has(s.id)).length; };
+  function again(id, on) { const l = store.get("again").filter(x => x !== id); if (on) l.push(id); store.set("again", l); rev = null; } // kept for review
   // after comparing, the learner judges: "same" marks it practised, "not yet" keeps it for review, first
-  function judge(id, ok) {
-    const ag = store.get("again").filter(x => x !== id); if (!ok) ag.push(id); store.set("again", ag); rev = null;
-    if (ok) markDone(id);
+  function judge(id, ok) { again(id, !ok); if (ok) markDone(id); }
+  // the fifth sentence of the day is the goal: true once a day
+  function goalNow(id) {
+    if (typeof id !== "number" || sentOnly(log.get()[day()]).length !== GOAL || ls.get("goalday") === day()) return false;
+    ls.set("goalday", day()); return true;
   }
-  // the fifth sentence of the day opens the goal sheet, once a day
-  function markDone(id) {
-    setDone(id, true);
-    if (typeof id === "number" && sentOnly(log.get()[day()]).length === GOAL && ls.get("goalday") !== day()) { ls.set("goalday", day()); goalSheet(id); }
-  }
+  function markDone(id) { setDone(id, true); if (goalNow(id)) goalSheet(id); }
 
   /* ---------- pieces ---------- */
   const svg = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
@@ -139,6 +144,8 @@
     loop: svg(`<path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H19l-3-3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H5l3 3"/>`),
     cont: svg(`<path d="M4 7h12M4 12h8M4 17h6"/><path d="M14.5 11.5v7l6-3.5z" fill="currentColor"/>`),
     mic: svg(`<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9.5 21h5"/>`),
+    micOff: svg(`<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9.5 21h5M4 4l16 16"/>`),
+    lips: svg(`<path d="M3 12.2c2.4-3.3 4.6-5 6.3-5 1.1 0 1.9.6 2.7 1.3.8-.7 1.6-1.3 2.7-1.3 1.7 0 3.9 1.7 6.3 5-2.3 3.6-5.3 5.5-9 5.5s-6.7-1.9-9-5.5z"/><path d="M3.2 12.2c3 .9 5.9 1.3 8.8 1.3s5.8-.4 8.8-1.3"/>`),
     stop: svg(`<rect x="6.5" y="6.5" width="11" height="11" rx="1.5" fill="currentColor"/>`),
     cmp: svg(`<path d="M4 8.5h15l-3.5-3.5M20 15.5H5l3.5 3.5"/>`),
     share: svg(`<path d="M12 15V3.5M8 7l4-3.8L16 7M6.5 10.5H4.8v10h14.4v-10h-1.7"/>`),
@@ -186,8 +193,8 @@
   };
   const bar = (a, b) => `<span class="bar"><i style="width:${b ? (a / b * 100).toFixed(1) : 0}%"></i></span>`;
   const searchBox = () => `<a class="search" href="#/search">${I.search}<span>${t_("search_ph")}</span></a>`;
-  // a page of its own: back arrow and title, no header and no bottom menu
-  const subTop = (to, text) => `<div class="s-top"><a class="ib" href="${to}" data-back aria-label="${t_("back")}">${I.back}</a><h1>${text}</h1></div>`;
+  // a page of its own: back arrow and title, no header and no bottom menu. any: the arrow goes to the page before, whichever it was
+  const subTop = (to, text, any) => `<div class="s-top"><a class="ib" href="${to}" data-back${any ? '="1"' : ""} aria-label="${t_("back")}">${I.back}</a><h1>${text}</h1></div>`;
   const tabs = l => `<div class="tabs" role="tablist">${l.map(([href, text, on, ic]) => `<a href="${href}" role="tab" data-swap${on ? ' class="on" aria-selected="true"' : ""}>${ic || ""}${text}</a>`).join("")}</div>`;
 
   /* ---------- home ---------- */
@@ -203,11 +210,17 @@
     for (const c of [...C.cats.slice(k + 1), ...C.cats.slice(0, k)]) { const s = byCat(c.id).find(s => !done.has(s.id)); if (s) return s; }
     return cur;
   }
+  // where to go on: First steps while that course is followed, else from the last sentence opened in a topic, else the first topic
+  function goOn() {
+    if (course()) return { s: sent(fsUp()), href: `#/first/${fsUp()}`, on: true };
+    const last = demo ? (qs.has("new") ? 0 : 5) : +ls.get("last"), cur = TOPICS.find(x => x.id === last), s = cur ? nextUp(cur) : byCat(C.cats[0].id)[0];
+    return { s, href: cur ? at(s) : `#/c/${s.cat}`, on: !!cur };
+  }
   // review: five sentences, those judged "not yet" first, then the saved ones not practised today, then those practised longest ago
   let rev = null;
   function reviewSet() {
     if (rev && rev.day === day()) return rev.ids;
-    const l = log.get(), today = new Set(l[day()] || []), lastOn = new Map(), has = id => C.sentences.some(s => s.id === id);
+    const l = log.get(), today = new Set(l[day()] || []), lastOn = new Map(), has = id => !!sent(id);
     for (const k of Object.keys(l).sort()) for (const id of l[k]) lastOn.set(id, k);
     const again = store.get("again").slice().reverse().filter(has);
     const fav = store.get("fav").slice().reverse().filter(id => !today.has(id) && !again.includes(id) && has(id));
@@ -216,31 +229,33 @@
     return rev.ids;
   }
   function home() {
-    // a sentence a day from the everyday groups (the others often need their topic to make sense), short enough for one line
-    const pool = C.sentences.filter(x => ["basic", "life"].includes(C.cats.find(c => c.id === x.cat).group) && x.ko.length <= 12);
-    const s = demo ? C.sentences.find(x => x.id === 321) : pool[Math.floor(Date.parse(day()) / 864e5) * 37 % pool.length], on = store.get("fav").includes(s.id);
-    // where to go on: the last sentence opened, else the first topic
-    const last = demo ? (qs.has("new") ? 0 : 5) : +ls.get("last"), cur = C.sentences.find(x => x.id === last), go = cur && nextUp(cur), cat = C.cats.find(c => c.id === (go ? go.cat : C.cats[0].id));
-    const list = byCat(cat.id), nDone = countDone(list), goTo = go ? `#/c/${cat.id}/${go.id}` : `#/c/${cat.id}`;
+    const go = goOn(), fs = course(), l = log.get();
+    // a sentence a day from the everyday groups (the others often need their topic to make sense), short enough for one line;
+    // in First steps one of its own: practised on an earlier day, or the first that was not
+    const early = id => Object.keys(l).some(k => k < day() && l[k].includes(id));
+    const pool = fs ? [...FS_ALL.filter(early), FS_ALL.find(id => !early(id))].filter(Boolean).map(sent) : TOPICS.filter(x => ["basic", "life"].includes(C.cats.find(c => c.id === x.cat).group) && x.ko.length <= 12);
+    const s = demo ? sent(321) : pool[Math.floor(Date.parse(day()) / 864e5) * 37 % pool.length], sHref = fs ? `#/free/${s.id}` : at(s), on = store.get("fav").includes(s.id);
+    const cat = C.cats.find(c => c.id === go.s.cat), list = cat ? byCat(cat.id) : [], nDone = countDone(list); // the topic to go on with; First steps shows its own progress on its card
     const today = Math.min(sentOnly(log.get()[day()]).length, 999), lit = Math.min(today, GOAL);
     const img = (a, id) => (a.find(x => x.id === id) || {}).img;
     const pic = (href, src, text) => `<a href="${href}"><span>${src ? `<img src="${src}" alt="">` : ""}</span><b>${text}</b></a>`;
     // quick practice: the quiz goes to the first contrast not finished yet; review, with nothing to review, to today's phrase
     const pair = PAIRS.find(p => countDone(wordsOf(p)) < wordsOf(p).length) || PAIRS[0];
-    const quick = [["hangul", "#/hangul", I.hangul], ["listen", `#/am/${pair.id}`, I.quiz], ["sounds", "#/practice/sounds", I.wave], ["review", reviewSet().length ? "#/review" : `#/c/${s.cat}/${s.id}`, I.cards]];
+    const quick = [["hangul", "#/hangul", I.hangul], ["listen", `#/am/${pair.id}`, I.quiz], ["sounds", "#/practice/sounds", I.wave], ["review", reviewSet().length ? "#/review" : sHref, I.cards]];
     view = { items: [s], base: "", sel: s.id, p: 0, mini: true };
     app.innerHTML = `
       <section class="hero"><img class="h-art" src="${$("link[data-hero]").getAttribute("href")}" alt="">
         <h1 lang="ko">안녕하세요!</h1>
-        <p class="h-now">${esc(cat.tr)}</p>
-        <div class="goal" role="img" aria-label="${t_("goal_aria", { n: today, m: GOAL })}"><span>${t_("goal")}</span>
+        <p class="h-now">${fs ? t_("fs") : esc(parts(cat.tr))}</p>
+        <div class="goal" role="img" aria-label="${t_("goal_aria", { n: today, m: GOAL })}"><span>${t_("fs_goal", { n: lit, m: GOAL })}</span>
           <span class="plums">${Array.from({ length: GOAL }, (_, i) => plum(i < lit)).join("")}</span></div>
-        <div class="h-cta"><a class="btn h-go" href="${goTo}">${t_(cur ? "continue" : "start")}${I.arrow}</a>
-          <span class="bar h-bar" role="img" aria-label="${t_("topic_aria", { t: esc(cat.tr), n: nDone, m: list.length })}"><i style="width:${nDone / list.length * 100}%"></i></span></div></section>
+        <div class="h-cta"><a class="btn h-go" href="${go.href}">${t_(go.on ? "continue" : "start")}${I.arrow}</a>
+          ${fs ? "" : `<span class="bar h-bar" role="img" aria-label="${t_("topic_aria", { t: esc(cat.tr), n: nDone, m: list.length })}"><i style="width:${nDone / list.length * 100}%"></i></span><small class="h-n" aria-hidden="true">${t_("fs_n", { a: nDone, b: list.length })}</small>`}</div></section>
       <div class="surface">
+        ${fs ? fsCard(go.s.id) : FS_ALL.length && !demo && !ls.get("first") ? fsNew() : ""}
         <h2 class="h2s">${t_("quick")}</h2>
         <div class="quick">${quick.map(([k, href, ic]) => `<a class="q-${k}" href="${href}"><span>${ic}</span>${t_("q_" + k)}</a>`).join("")}</div>
-        <section class="today detail"><a class="t-txt" href="#/c/${s.cat}/${s.id}"><small>${t_("phrase")}</small><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></a>
+        <section class="today detail"><a class="t-txt" href="${sHref}"><small>${t_("phrase")}</small><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></a>
           <div class="t-act"><button class="ib mark${on ? " on" : ""}" data-act="fav" aria-label="${t_("save")}" aria-pressed="${on}">${I.mark}</button>${playBtn()}</div></section>
         <div class="h-h"><h2 class="h2s">${t_("by_topic_home")}</h2><a href="#/practice">${t_("view_all")}${I.fwd}</a></div>
         <div class="h-pics">${pic("#/c/greeting", img(C.cats, "greeting"), t_("h_greet"))}${pic("#/c/food", img(C.cats, "food"), t_("h_food"))}${pic("#/g/travel", img(C.groups, "travel"), t_("h_travel"))}</div>
@@ -251,17 +266,18 @@
 
   /* ---------- practice: all groups, the difficult sounds, the topics of a group ---------- */
   function practice(sounds) {
-    const all = C.sentences, n = countDone(all);
+    const all = TOPICS, n = countDone(all);
     const pairRow = p => { const w = wordsOf(p); return `<a href="#/am/${p.id}"><span class="g-am" lang="ko">${glyph(p.title)}</span><span class="g-t"><b>${esc(p.tr)}</b></span><em>${countDone(w)}/${w.length}</em>${I.fwd}</a>`; };
-    const groupRow = g => `<a href="#/g/${g.id}"><span class="g-pic">${g.img ? `<img src="${g.img}" alt="">` : ""}</span><span class="g-t"><b>${esc(g.tr)}</b><small><span lang="ko">${esc(g.ko)}</span> · ${t_("n_lessons", { n: C.cats.filter(c => c.group === g.id).length })}</small></span><em>${(l => `${countDone(l)}/${l.length}`)(C.sentences.filter(s => C.cats.find(c => c.id === s.cat).group === g.id))}</em>${I.fwd}</a>`;
+    const groupRow = g => `<a href="#/g/${g.id}"><span class="g-pic">${g.img ? `<img src="${g.img}" alt="">` : ""}</span><span class="g-t"><b>${esc(g.tr)}</b><small><span lang="ko">${esc(g.ko)}</span> · ${t_("n_lessons", { n: C.cats.filter(c => c.group === g.id).length })}</small></span><em>${(l => `${countDone(l)}/${l.length}`)(TOPICS.filter(s => C.cats.find(c => c.id === s.cat).group === g.id))}</em>${I.fwd}</a>`;
     app.innerHTML = `<section class="p-head"><h1>${t_("nav_practice")}</h1><p>${t_("n_practiced", { a: n, b: all.length })}</p>${bar(n, all.length)}</section>
       ${searchBox()}
       ${tabs([["#/practice", t_("by_topic"), !sounds, I.book], ["#/practice/sounds", t_("tricky"), sounds, I.wave]])}
+      ${sounds || !FS_ALL.length ? "" : `<div class="g-list courses"><a href="#/first"><span class="g-pic q-listen"><span>${I.say}</span></span><span class="g-t"><b>${t_("fs")}</b><small>${t_("fs_row")}</small></span><em>${FS_ALL.length - fsLeft().length}/${FS_ALL.length}</em>${I.fwd}</a></div>`}
       <div class="g-list${sounds ? " am" : ""}">${sounds ? PAIRS.map(pairRow).join("") : C.groups.map(groupRow).join("")}</div>`;
   }
   function group(id) {
     const g = C.groups.find(x => x.id === id); if (!g) return practice();
-    const cats = C.cats.filter(c => c.group === id), all = C.sentences.filter(s => cats.some(c => c.id === s.cat)), n = countDone(all);
+    const cats = C.cats.filter(c => c.group === id), all = TOPICS.filter(s => cats.some(c => c.id === s.cat)), n = countDone(all);
     app.innerHTML = `<a class="back" href="#/practice" data-back>${I.back}<span>${t_("nav_practice")}</span></a>
       <section class="p-head g-head"><h1>${esc(g.tr)} <small lang="ko">${esc(g.ko)}</small></h1><p>${t_("n_practiced", { a: n, b: all.length })}</p>${bar(n, all.length)}<a class="ib" href="#/search" aria-label="${t_("search")}">${I.search}</a></section>
       <div class="cats">${cats.map(c => { const l = byCat(c.id), k = countDone(l); return `<a class="cat" href="#/c/${c.id}"><span class="pic">${c.img ? `<img src="${c.img}" alt="">` : ""}</span><b>${esc(c.tr)}</b><small lang="ko">${esc(c.ko)}</small><span class="prog"><i>${k}/${l.length}</i>${bar(k, l.length)}</span></a>`; }).join("")}</div>`;
@@ -274,47 +290,80 @@
     found(q); if (!q) $("[data-search]").focus();
   }
   function found(q) {
-    const n = norm(q.trim()), l = n ? C.sentences.filter(matches(n)) : [];
+    const n = norm(q.trim()), l = n ? SENTS.filter(matches(n)) : [];
     const cats = n ? C.cats.filter(c => [c.tr, c.ko].some(t => norm(t).includes(n))) : [];
     const words = n ? PAIRS.flatMap(p => wordsOf(p).filter(matches(n)).map(w => [p, w])).filter(([, w], i, a) => a.findIndex(([, x]) => x.id === w.id) === i) : [];
     const head = (k, list) => list.length && (cats.length + words.length) ? `<li class="r-h">${t_(k)}</li>` : "";
     $(".rows").innerHTML = (head("res_topics", cats) + cats.map(c => `<li><a class="row" href="#/c/${c.id}"><span class="r-t"><span class="tr-b">${esc(c.tr)}</span><span class="tr" lang="ko">${esc(c.ko)}</span></span>${I.fwd}</a></li>`).join("")
-      + head("res_sents", l) + l.map(s => row(s, `#/c/${s.cat}/${s.id}`)).join("")
+      + head("res_sents", l) + l.map(s => row(s, at(s))).join("")
       + head("tricky", words) + words.map(([p, w]) => row(w, `#/am/${p.id}/${w.id}`)).join("")) || (n ? `<li class="none">${t_("no_result")}</li>` : "");
   }
   async function saved(mine) {
     const head = `<section class="p-head"><h1>${t_("nav_saved")}</h1></section>${tabs([["#/saved", t_("saved_sentences"), !mine], ["#/saved/rec", t_("saved_recordings"), mine]])}`;
     const none = k => `<li class="none">${t_(k)}</li>`;
     if (!mine) {
-      const f = store.get("fav").slice().reverse().map(id => C.sentences.find(s => s.id === id)).filter(Boolean);
+      const f = store.get("fav").slice().reverse().map(sent).filter(Boolean);
       app.innerHTML = `${head}<ul class="rows">${f.map(s => row(s, `#/fav/${s.id}`)).join("") || none("saved_empty")}</ul>`; return;
     }
     app.innerHTML = `${head}<ul class="rows"></ul>`;
     const by = new Map(); for (const r of (await recs.all()).sort((a, b) => b.t - a.t)) by.set(r.sid, [...(by.get(r.sid) || []), r]);
     const ul = $(".rows"); if (!ul || location.hash !== "#/saved/rec") return;
     ul.innerHTML = [...by].map(([id, l]) => {
-      const s = C.sentences.find(x => x.id === id), p = !s && PAIRS.find(p => wordsOf(p).some(w => w.id === id)), w = p && wordsOf(p).find(w => w.id === id);
-      return s || w ? row(s || w, s ? `#/c/${s.cat}/${id}` : `#/am/${p.id}/${id}`, `<small>${when(l[0].t)} · ${l.length > 1 ? t_("n_takes", { n: l.length }) : t_("n_take1")}</small>`, `data-rec="${l[0].k}" aria-label="${t_("my_voice")}"`) : "";
+      const s = sent(id), p = !s && PAIRS.find(p => wordsOf(p).some(w => w.id === id)), w = p && wordsOf(p).find(w => w.id === id);
+      return s || w ? row(s || w, s ? at(s) : `#/am/${p.id}/${id}`, `<small>${when(l[0].t)} · ${l.length > 1 ? t_("n_takes", { n: l.length }) : t_("n_take1")}</small>`, `data-rec="${l[0].k}" aria-label="${t_("my_voice")}"`) : "";
     }).join("") || none("rec_empty");
   }
 
   /* ---------- my learning ---------- */
   const FLOWER = `<svg viewBox="-12 -12 24 24" aria-hidden="true">${[0, 72, 144, 216, 288].map(a => `<ellipse cx="0" cy="-5.6" rx="4.3" ry="5.9" transform="rotate(${a})"/>`).join("")}<circle cx="0" cy="0" r="2.6"/></svg>`;
   function learning() {
-    const all = C.sentences, n = countDone(all), l = log.get(), words = PAIRS.flatMap(wordsOf), now = new Date();
+    const all = TOPICS, n = countDone(all), l = log.get(), words = PAIRS.flatMap(wordsOf), now = new Date();
     const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(now); d.setDate(now.getDate() - (now.getDay() + 6) % 7 + i); return d; }); // Monday first
-    const recent = [...new Set(Object.keys(l).sort().reverse().flatMap(k => l[k].slice().reverse()))].map(id => all.find(s => s.id === id)).filter(Boolean).slice(0, 5);
+    const recent = [...new Set(Object.keys(l).sort().reverse().flatMap(k => l[k].slice().reverse()))].map(sent).filter(Boolean).slice(0, 5);
     const line = (href, name, list) => { const k = countDone(list); return `<a href="${href}"><b>${name}</b>${bar(k, list.length)}<i>${k}/${list.length}</i></a>`; };
     app.innerHTML = `<section class="p-head"><h1>${t_("nav_learning")}</h1><p>${t_("n_practiced", { a: n, b: all.length })}</p>${bar(n, all.length)}</section>
       <h2 class="sec">${t_("this_week")}</h2>
       <div class="week">${week.map(d => { const k = sentOnly(l[day(d)]).length ? sentOnly(l[day(d)]) : null; return `<span class="${k ? "on" : ""}${day(d) === day() ? " now" : ""}"><small>${d.toLocaleDateString(T.code, { weekday: T.code === "vi" ? "narrow" : "short" })}</small>${FLOWER}<b>${k ? k.length : ""}</b></span>`; }).join("")}</div>
-      ${recent.length ? `<h2 class="sec">${t_("recent")}</h2><ul class="rows">${recent.map(s => row(s, `#/c/${s.cat}/${s.id}`)).join("")}</ul>` : ""}
+      ${recent.length ? `<h2 class="sec">${t_("recent")}</h2><ul class="rows">${recent.map(s => row(s, at(s))).join("")}</ul>` : ""}
       <h2 class="sec">${t_("by_group")}</h2>
       <div class="l-g">${C.groups.map(g => { const ids = C.cats.filter(c => c.group === g.id).map(c => c.id); return line(`#/g/${g.id}`, esc(g.tr), all.filter(s => ids.includes(s.cat))); }).join("")}${line("#/practice/sounds", t_("tricky"), words)}</div>`;
   }
 
+  /* ---------- First steps: a course of twelve sentences, kept by sentence: 1 judged after comparing, 2 finished without a recording ---------- */
+  const fsRec = () => { try { return JSON.parse(ls.get("first")) || {}; } catch { return {}; } };
+  const fsLeft = () => { const r = fsRec(); return FS_ALL.filter(id => !r[id]); };
+  const fsNth = id => FS_ALL.indexOf(id);
+  const course = () => ls.get("course") === "first" && fsLeft().length > 0; // it is followed: "continue" goes through it
+  // the sentence to go on with: the one opened last or, once that has a record, the next one after it without; past the end the first one left out
+  const fsUp = () => { const l = fsLeft(), i = fsNth(+ls.get("lastFirst")); return l.find(id => fsNth(id) >= i) ?? l[0]; };
+  const fsDot = (ok, on) => `<span class="fd${ok ? " ok" : on ? " on" : ""}">${ok ? I.check : ""}</span>`;
+  const koTr = s => `<span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span>`;
+  const sayBtn = s => `<button class="ib say" data-say="${aud(s)}" aria-label="${t_("play")}">${I.speaker}</button>`;
+  function fsCard(id) { // at home while the course is followed: the group of the sentence to go on with
+    const r = fsRec(), k = FIRST.groups.findIndex(g => g.s.includes(id)), g = FIRST.groups[k];
+    return `<section class="fs-card"><small>${t_("fs_group", { a: k + 1, b: FIRST.groups.length })}</small><b>${t_("fs_d" + (k + 1))}</b>
+          <div class="fs-dots">${g.s.map(x => fsDot(r[x], x === id)).join("")}<span>${t_("fs_n", { a: g.s.filter(x => r[x]).length, b: g.s.length })}</span></div>
+          <a class="fs-cur" href="#/first/${id}">${koTr(sent(id))}</a>
+          <a class="fs-to" href="#/first">${t_("fs_all", { n: FS_ALL.length })}${I.fwd}</a></section>`;
+  }
+  // at home for those who came before the course: only a way in, gone once the list was opened
+  const fsNew = () => `<section class="fs-card new"><small>${t_("fs_new")}</small><b>${t_("fs")}</b><p>${t_("fs_intro")}</p><a class="fs-to" href="#/first">${t_("fs_explore")}${I.fwd}</a></section>`;
+  // the list: before the start it is only for looking and listening, and a tap opens the ordinary page; once started or finished, the guided one
+  function fsList() {
+    if (!ls.get("first")) ls.set("first", "{}");
+    const r = fsRec(), left = fsLeft(), n = FS_ALL.length - left.length, on = course(), now = on ? fsUp() : 0, kept = on || n > 0;
+    const li = id => `<li><a class="row" href="#/${on || !left.length ? "first" : "free"}/${id}">${kept ? fsDot(r[id], id === now) : ""}<span class="r-t">${koTr(sent(id))}</span>${id === now ? `<span class="pill">${t_("fs_go")}</span>` : ""}</a>${id === now ? "" : sayBtn(sent(id))}</li>`;
+    app.innerHTML = `${subTop("#/", t_("fs"), true)}
+      ${!left.length ? `<div class="fs-did">${fsDot(true)}<span><b>${t_("fs_did")}</b><small>${t_("fs_n", { a: n, b: n })}</small></span></div><p class="fs-in">${t_("fs_redo")}</p>`
+        : kept ? `<div class="fs-sum"><span>${t_("fs_n", { a: n, b: FS_ALL.length })}</span>${bar(n, FS_ALL.length)}</div>` : `<p class="fs-in">${t_("fs_intro")}</p>`}
+      ${FIRST.groups.map((g, k) => `<section class="fs-g"><h2>${k + 1}. ${t_("fs_g" + (k + 1))}${kept ? `<i>${g.s.filter(x => r[x]).length}/${g.s.length}</i>` : ""}</h2><p>${t_("fs_d" + (k + 1))}</p>
+        <ul class="rows">${g.s.map(li).join("")}</ul>${g.id === "shop" ? `<p class="fs-pair">${I.say}<span>${rich(t_("fs_pair"))}</span></p>` : ""}</section>`).join("")}
+      ${on ? `<button class="skip" data-fs="leave">${t_("fs_leave")}</button>` : left.length ? `<div class="dock"><div class="acts"><button class="btn" data-fs="start">${t_(n ? "fs_go" : "fs_start")}${I.arrow}</button></div></div>` : ""}`;
+  }
+  const fsToList = () => { if (trail[trail.length - 2] === "#/first") history.back(); else { trail.pop(); location.replace("#/first"); } };
+
   /* ---------- sentence practice ---------- */
-  let view = null; // {items, base, sel, p, back, title, words: difficult-sound words, mini: the card on the home page}
+  let view = null; // {items, base, sel, p, back, title, words: difficult-sound words, mini: the card on the home page, fs: a sentence of First steps, g: its guided page and the state it is in}
   const opt = { rate: 1, loop: false, cont: false }; // kept while moving between sentences
   // playback rate: 0.7 and 0.5 have their own files, slowed beforehand (WSOLA, work/.../음성_아라/make_slow_wsola.py), played as they are
   const RATES = [0.5, 0.7, 0.85, 1, 1.25], FILES = { 0.5: "half", 0.7: "slow" };
@@ -343,43 +392,54 @@
   function study(o) {
     // review starts at its first sentence, where those judged "not yet" are, even when practised before; elsewhere at the first not practised yet
     const first = o.items.find(s => s.id === o.sel) || (!o.inOrder && o.items.find(s => !store.get("done").includes(s.id))) || o.items[0];
-    // hints hidden: as last chosen, or hidden from the start in review; guide: the first sentence of a new learner, with its three steps
-    view = { ...o, p: 0, hide: o.hide ?? !!opt.hide, guide: o.guide && o.guide === first.id ? first.id : null, step: 1, ...(relang && relang.view || {}) };
+    // hints hidden: as last chosen, or hidden from the start in review. After a language switch the view goes on as it was, only its title is new
+    view = relang && relang.view ? Object.assign(relang.view, { title: o.title }) : { ...o, p: 0, hide: o.hide ?? !!opt.hide };
     app.innerHTML = `<div class="s-top st"><a class="ib" href="${o.back}" data-back="1" aria-label="${t_("back")}">${I.back}</a><h1>${o.title}</h1>
-        <button class="ib" data-act="hide" aria-label="${t_("hide_hints")}" aria-pressed="${view.hide}">${view.hide ? I.eyeOff : I.eye}</button><button class="ib" data-list aria-label="${t_(o.words ? "list_w" : "list")}">${I.list}</button>${o.words ? "" : `<button class="ib mark" data-act="fav" aria-label="${t_("save")}">${I.mark}</button>`}</div>${o.top || ""}
-      ${view.guide ? `<ol class="steps">${[1, 2, 3].map(n => `<li${n === view.step ? ' class="on" aria-current="step"' : n < view.step ? ' class="ok"' : ""}>${n} ${t_("step_" + n)}</li>`).join("")}</ol>` : ""}
+        <button class="ib" data-act="hide" aria-label="${t_("hide_hints")}" aria-pressed="${view.hide}">${view.hide ? I.eyeOff : I.eye}</button><button class="ib" data-list aria-label="${t_(o.words ? "list_w" : "list")}">${I.list}</button>${o.words ? "" : `<button class="ib mark" data-act="fav" aria-label="${t_("save")}">${I.mark}</button>`}</div>${o.top || ""}${view.g ? `<ol class="steps"></ol>` : ""}
       <section class="detail"></section>
       <div class="dock"></div>`;
     select(first.id);
   }
-  function select(id, keepRun) {
-    if (relang) { view.sel = id; renderDetail(); renderRec(); return; } // a language switch: the same sentence, its recordings and its place
+  function select(id, keepRun, added = null) { // added: the sentence before, just kept for review, said under this one's number
+    if (relang) { renderDetail(); return; } // a language switch: the same sentence, its recordings and its place
     if (!keepRun) contStop();
-    stopAll(); stopRec(); stopMine();
-    view.sel = id; view.p = 0; view.judge = null; takes = []; picked = null;
-    if (view.guide && view.guide !== id) { view.guide = null; const g = $(".steps"); if (g) g.remove(); } // the steps are for the first sentence only
+    stopAll(); stopRec(); stopMine(); clearTimeout(view.timer);
+    Object.assign(view, { sel: id, p: 0, judge: null, added, run: null, err: null, g: view.g && "listen" }); takes = []; picked = null;
     renderDetail(); loadTakes(id);
     history.replaceState(history.state, "", `${view.base}/${id}`); trail[trail.length - 1] = location.hash;
-    if (!view.words) ls.set("last", id);
+    // First steps keeps its own place, so looking at its sentences leaves "continue" in the topics where it was
+    if (view.g) ls.set("lastFirst", id); else if (!view.fs && (sent(id) || {}).cat) ls.set("last", id);
     window.scrollTo(0, 0);
   }
   // long sentences are set smaller, and no word may be wider than the screen
-  function koSize(ko) { const n = ko.replace(/\s/g, "").length, w = Math.max(...ko.split(" ").map(x => x.length)); return Math.min(n <= 6 ? 52 : n <= 9 ? 44 : n <= 13 ? 39 : 36, Math.floor(330 / w)); }
+  function koSize(ko) { const n = ko.replace(/\s/g, "").length, w = Math.max(...ko.split(" ").map(x => x.length)); return Math.min(n < 3 && !view.words ? 64 : n < 4 && !view.words ? 56 : n <= 6 ? 52 : n <= 9 ? 44 : n <= 13 ? 39 : 36, Math.floor(330 / w)); }
+  // the texts that help with a sentence: <i> romanization, Korean marked as Korean, {녕} a syllable to tap and hear (what follows it stays on its line)
+  const rich = x => esc(x).replace(/&lt;(\/?i)&gt;/g, "<$1>").split(/(\{[^}]+\}[.,:]?)/).map((t, k) => {
+    if (!(k % 2)) return t.replace(/[ㄱ-ㆎ가-힣]+([ ·][ㄱ-ㆎ가-힣]+)*[?!]?/g, m => `<span lang="ko">${m}</span>`);
+    const [, w, end] = t.match(/\{(.+)\}(.?)/), b = `<button class="syl" lang="ko" data-say="${hgId(w)}" aria-label="${w}, ${t_("play")}">${w}${I.speaker}</button>`; return end ? `<span class="nw">${b}${end}</span>` : b;
+  }).join("");
+  const newLetters = ([k, text, cards]) => `<details class="nl"><summary>${I.hangul}<b>${t_("fs_nl")}</b><span lang="ko">${esc(k)}</span>${I.down}</summary>
+        <div class="nl-c">${cards.map(([c, r]) => `<button data-say="${hgId(c)}"><b lang="ko">${c}</b><small>${esc(r)}</small>${I.speaker}</button>`).join("")}</div><p>${rich(text)}</p></details>`;
+  const addedNote = id => `<p class="added" role="status">${I.cards}<span>${t_("fs_added", { s: `<span lang="ko">${esc(sent(id).ko)}</span>` })}</span></p>`;
   function renderDetail() {
     const s = view.items.find(x => x.id === view.sel), i = view.items.indexOf(s), fav = store.get("fav").includes(s.id);
     const mk = $(".s-top .mark"); if (mk) { mk.classList.toggle("on", fav); mk.setAttribute("aria-pressed", fav); }
+    const g = view.g, act = s.act ? `<p class="act-l">${I.bulb}<span>${rich(s.act)}</span></p>` : "", note = (c, a, b) => `<div class="note ${c}" role="alert" hidden>${I.alert}<span><b>${t_(a)}</b> ${t_(b)}</span></div>`;
     const help = `<button class="rd-help" data-rules aria-label="${t_("rules_t")}">${I.help}</button>`, hid = !!view.hide, rd = !hid && show.read && s.read;
     const d = $(".detail"); d.classList.remove("has");
-    d.innerHTML = `<p class="nth"><span>${t_(view.words ? "word_n" : "sentence_n", { a: i + 1, b: view.items.length })}</span></p>
-      <div class="say-it">${/(니다|니까)[.?!]?$/.test(s.ko) && !view.words ? `<span class="badge">${t_("formal")}</span>` : ""}
+    d.innerHTML = `<p class="nth"><span>${t_(view.words ? "word_n" : "sentence_n", { a: i + 1, b: view.items.length })}</span></p>${view.added ? addedNote(view.added) : ""}
+      <div class="say-it">${g && s.sit ? `<p class="sit">${esc(s.sit)}</p>` : ""}${/(니다|니까)[.?!]?$/.test(s.ko) && !view.words ? `<span class="badge">${t_("formal")}</span>` : ""}
       <div class="ko" lang="ko" style="--fs:${koSize(s.ko)}px">${esc(s.ko)}</div>${hid ? "" : `${show.tr ? `<div class="tr">${esc(s.tr)}</div>` : ""}${sameSound(s) ? "" : `<div class="sound" lang="ko">${soundMarked(s)}</div>`}`}
       ${rd ? `<div class="rd">${esc(s.read)}${help}</div>` : ""}${!hid && show.rom ? `<div class="rd rom"><i>${esc(s.rom_syl || s.rom)}</i>${rd ? "" : help}</div>` : ""}</div>
+      ${!act ? "" : g ? `<div class="act">${act}</div>` : `<div class="act ord">${act}<details class="why"><summary><b>${t_("fs_why")}</b>${I.down}</summary><p>${esc(s.tip)}</p></details></div>`}${g && s.nl ? newLetters(s.nl) : ""}
       <div class="sounds"><div class="snd"><div class="snd-h" hidden><b>${t_("original")}</b><span class="r2"></span></div>${player()}</div>
         <div class="snd mine" hidden><div class="snd-h"><b>${t_("my_voice")}</b><span class="tk"></span></div>
-          <div class="player"><button class="play me-p" data-act="mine" aria-label="${t_("my_voice")}"><span class="ic">${I.play}</span></button><div class="wave me" aria-hidden="true"><canvas></canvas></div><span class="time me-t"></span></div></div></div>
-      <div class="opts"><span class="r1">${rateSel("data-rate")}</span><button data-act="loop" class="o-loop${opt.loop ? " on" : ""}" aria-pressed="${opt.loop}">${I.loop}${t_("repeat")}</button>
-        <button data-act="cont" class="o-cont${opt.cont ? " on" : ""}" aria-pressed="${opt.cont}">${I.cont}${t_("autoplay")}</button><button data-act="send" class="o-send" hidden>${I.share}${t_("share")}</button></div>
-      ${s.tip ? `<details class="tip" open><summary>${I.bulb}<b>${t_("tip")}</b>${I.down}</summary><p>${esc(s.tip)}</p></details>` : ""}`;
+          <div class="player"><button class="play me-p" data-act="mine" aria-label="${t_("my_voice")}"><span class="ic">${I.play}</span></button><div class="wave me" aria-hidden="true"><canvas></canvas></div><span class="time me-t"></span></div>${g ? note("m-err", "fs_rec_err", "fs_rec_err2") : ""}</div></div>
+      ${g ? `${note("a-err", "fs_aud_err", "fs_aud_err2")}<details class="prev-r" hidden><summary>${I.mic}<b>${t_("fs_prev_rec")}</b><em></em>${I.down}</summary><ul class="rows"></ul></details>` : ""}
+      <div class="opts"><span class="r1">${rateSel("data-rate")}</span>${g ? "</div>" : `<button data-act="loop" class="o-loop${opt.loop ? " on" : ""}" aria-pressed="${opt.loop}">${I.loop}${t_("repeat")}</button>
+        <button data-act="cont" class="o-cont${opt.cont ? " on" : ""}" aria-pressed="${opt.cont}">${I.cont}${t_("autoplay")}</button><button data-act="send" class="o-send" hidden>${I.share}${t_("share")}</button></div>`}
+      ${g ? `<details class="tip"><summary>${I.help}<b>${t_("fs_why")}</b>${I.down}</summary><p>${esc(s.tip)}</p></details><a class="freel" href="#/free/${s.id}">${t_("fs_free")}</a>`
+        : s.tip && !act ? `<details class="tip" open><summary>${I.bulb}<b>${t_("tip")}</b>${I.down}</summary><p>${esc(s.tip)}</p></details>` : ""}`;
     renderRec(); loadWave(); watch();
   }
   // the sound spelling with the syllables that are said differently from how they are written in red
@@ -402,13 +462,14 @@
   const watch = () => { ro.disconnect(); document.querySelectorAll(".detail .wave").forEach(w => ro.observe(w)); };
   function renderRec() { // everything that changes once there is a recording: the rows, the options, the buttons
     if (!view || view.mini) return;
-    const has = !!take(), on = rec && rec.id === view.sel, i = view.items.findIndex(s => s.id === view.sel), done = store.get("done").includes(view.sel);
-    const d = $(".detail"), tip = $(".tip"); if (tip && d.classList.contains("has") !== has) tip.open = !has; // folded once there is something to compare
+    const g = view.g, has = !!onTake(), on = !!rec && rec.id === view.sel, i = view.items.findIndex(s => s.id === view.sel), done = store.get("done").includes(view.sel);
+    const d = $(".detail"), tip = $(".tip"); if (tip && !g && d.classList.contains("has") !== has) tip.open = !has; // folded once there is something to compare
     d.classList.toggle("has", has);
-    $(".mine").hidden = $(".o-send").hidden = $(".snd-h").hidden = !has;
+    $(".mine").hidden = $(".snd-h").hidden = !has; if (!g) $(".o-send").hidden = !has;
     const r = $("[data-rate]").parentElement, to = $(has ? ".r2" : ".r1"); if (r.parentElement !== to) to.append(r); // one speed menu, beside the original's name or in the options
     $(".r1").hidden = has;
     if (has) $(".tk").innerHTML = sel("data-take", takes.map((x, k) => [x.k, t_("take_n", { n: takes.length - k })]), picked, t_("my_voice")) + `<button class="ib tk-del" data-act="deltake" aria-label="${t_("del_take")}">${I.trash}</button>`;
+    if (g) { renderG(has, on); return; }
     $(".dock").innerHTML = `<div class="acts">${on ? `<button class="btn rec-on" data-act="rec">${I.stop}${t_("stop")}<span class="rec-t">0:00</span></button>`
         : has ? `<button class="btn line" data-act="rec">${I.mic}${t_("record_again")}</button><button class="btn" data-act="compare">${I.cmp}${t_("compare")}</button>`
         : `<button class="btn" data-act="rec">${I.mic}${t_("record")}</button>`}</div>${judgeBox(has && !on)}${has && !on ? askLink("ask_rec") : ""}${topicDone(i)}
@@ -427,22 +488,116 @@
     const n = order.find(c => byCat(c.id).some(s => !done.has(s.id))) || order[0];
     return `<div class="t-done"><b>${I.check}${t_("topic_done")}</b><a class="btn line" href="#/c/${n.id}">${t_("next_topic", { t: esc(n.tr) })}${I.fwd}</a></div>`;
   }
-  function guideStep(n) { // the step now: 2 once the sample was heard, 3 once recorded, 4 when compared (all done)
-    if (!view || !view.guide || view.step >= n) return;
-    view.step = n; document.querySelectorAll(".steps li").forEach((li, k) => { li.classList.toggle("on", k + 1 === n); li.classList.toggle("ok", k + 1 < n); k + 1 === n ? li.setAttribute("aria-current", "step") : li.removeAttribute("aria-current"); });
+
+  /* ---------- First steps, guided: listen, say it, record, compare, then the question about the one thing to do ---------- */
+  const SAY_MIN = 2500; // ms: even one syllable gets this long to be said back
+  const G_STEP = { listen: 0, say: 1, rec: 2, cmp: 3, comparing: 3, judge: 4, done: 4 }; // the states, and how many of the four steps are ticked in each; while recording, two
+  const onTake = () => !view || view.g && G_STEP[view.g] < 3 ? null : take(); // my recording when its row is on screen: a guided page starts without it, even when there are earlier ones
+  let mic = null, micLeft = false; // the microphone was refused: "no", or "off" when only the phone's settings can allow it; and whether the page was left since
+  function renderG(has, on) { // the steps, the one thing to press now, and what steps aside for it
+    const g = view.g, i = fsNth(view.sel), s = sent(view.sel), d = $(".detail"), dock = $(".dock"), n = on ? 2 : G_STEP[g], np = n < 2, err = !!view.err, bad = has && !!take().bad;
+    $(".steps").innerHTML = ["step_1", "fs_say", "step_2", "step_3"].map((k, j) => `<li${j < n ? ' class="ok"' : j === n ? ' class="on" aria-current="step"' : ""}><i>${j < n ? I.check : j + 1}</i>${t_(k)}</li>`).join("");
+    // np: the original plays from the big button and its waveform only shows where it is; cpt: situation and translation make room for my row; lock: nothing else plays while recording
+    for (const [c, v] of Object.entries({ np, cpt: has, lock: on })) d.classList.toggle(c, v);
+    for (const el of d.querySelectorAll(".syl, .nl, .sounds, .opts, .prev-r, .freel")) el.inert = on;
+    $(".wave", d).tabIndex = np ? -1 : 0; $(".seek", d).disabled = np;
+    $(".opts").hidden = has; $(".sounds").hidden = err; $(".a-err").hidden = !err; $(".mine .player").hidden = bad; $(".m-err").hidden = !bad;
+    const pr = $(".prev-r"); pr.hidden = has || !takes.length; $("em", pr).textContent = takes.length;
+    $(".rows", pr).innerHTML = takes.map((x, k) => `<li><span class="row"><span class="r-t">${t_("take_n", { n: takes.length - k })}<small>${when(x.t)}</small></span></span><button class="ib say" data-rec="${x.k}" aria-label="${t_("my_voice")}">${I.speaker}</button><button class="ib" data-delk="${x.k}" aria-label="${t_("del_take")}">${I.trash}</button></li>`).join("");
+    const btn = (attr, ic, text, line) => `<button class="btn${line ? " line" : ""}" ${attr}>${ic}${text}</button>`, acts = x => `<div class="acts">${x}</div>`;
+    const main = err ? acts(btn('data-g="retry"', I.retry, t_("first_again")))
+      : on ? acts(`<button class="btn rec-on" data-act="rec">${I.stop}${t_("stop")}<span class="rec-t">0:00</span></button>`)
+      : g === "listen" ? acts(btn('data-act="play"', `<span class="ic">${loaded === curUrl() && !audio.paused ? I.pause : I.play}</span>`, t_("step_1")))
+      : g === "say" ? `<div class="say-now" style="--ms:${view.say.ms}ms;--at:${view.say.t0 - Date.now()}ms"><span class="rg"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28"/><circle class="fg" cx="30" cy="30" r="28"/></svg>${I.lips}</span><span role="status"><b>${t_("fs_now")}</b><small>${I.micOff}${t_("fs_norec")}</small></span><button data-g="again">${I.retry}${t_("fs_again")}</button></div>`
+      : g === "rec" && mic ? `<div class="note">${I.micOff}<span><b>${t_(mic === "off" ? "fs_mic_off" : "fs_mic_no")}</b> ${t_(mic === "off" ? "fs_mic_set" : "fs_mic_say")}</span></div>${acts(btn('data-g="cont"', "", t_("fs_cont")))}<button class="skip" data-g="${mic === "off" ? "set" : "mic"}">${t_(mic === "off" ? "fs_open_set" : "fs_mic_ask")}</button>`
+      : g === "rec" ? `${acts(btn('data-act="rec"', I.mic, t_("record")))}<button class="skip" data-g="cont">${t_("fs_cont")}</button>`
+      : bad ? acts(btn('data-act="rec"', I.mic, t_("record_again")))
+      : g === "comparing" ? acts(btn('data-g="stop"', I.stop, t_("fs_stop"), true))
+      : g === "judge" ? `<div class="judge" tabindex="-1"><p>${s.judge ? rich(s.judge) : t_("j_q")}</p><div><button class="btn line" data-g="not">${t_("fs_not")}</button><button class="btn" data-g="yes">${t_("fs_yes")}</button></div></div>`
+      : acts(btn('data-act="rec"', I.mic, t_("record_again"), true) + btn('data-act="compare"', I.cmp, t_("compare")));
+    const held = dock.contains(document.activeElement); // the button pressed is gone: the one that takes its place gets the focus
+    dock.innerHTML = `${main}<div class="d-nav"><button data-g="prev"${i ? "" : " disabled"}>${I.back}${t_("fs_prev")}</button><span></span><button data-g="skip">${t_("fs_skip")}${I.fwd}</button></div>`;
+    if (held) ($(".judge", dock) || $(".btn:not(.line)", dock) || $("button", dock)).focus({ preventScroll: true });
   }
-  // the goal sheet: today's five, and the first time, with reminders off in the app, an offer to remind at this hour tomorrow
+  function gTo(st) { clearTimeout(view.timer); Object.assign(view, { g: st, run: null, err: null }); renderRec(); if (st === "cmp") window.scrollTo(0, 0); }
+  function gSay() { // the original was heard to its end: time to say it back, nothing recorded
+    const v = view, ms = Math.max(gapMs(), SAY_MIN); v.say = { ms, t0: Date.now() }; gTo("say");
+    v.timer = setTimeout(() => { if (view === v && v.g === "say") gTo("rec"); }, ms);
+  }
+  function gFail() { // the original does not play: its bars step aside and the big button tries again what was being done
+    const cmp = view.g === "comparing"; gTo(cmp ? "cmp" : view.g); view.err = cmp ? compare : hear; renderRec();
+  }
+  // a sentence done: judged "yes" or "not", or gone past without a recording ("none") after listening and saying it. All three count for the day; "not" stays for review
+  function gFinish(how) {
+    const id = view.sel, i = fsNth(id), open = fsLeft().length, r = fsRec(), added = how === "not" ? id : null;
+    r[id] = how === "none" ? r[id] || 2 : 1; ls.set("first", JSON.stringify(r));
+    if (how !== "none") again(id, how === "not");
+    if (how === "not") log.put(id, true); else setDone(id, true);
+    const goal = goalNow(id), left = fsLeft(), next = open ? left.find(x => fsNth(x) > i) : FS_ALL[i + 1]; // a finished course is gone through again in order
+    if (!next || goal) { if (how !== "none") gTo("done"); } // behind the sheet
+    if (open && !left.length) { ls.del("course"); fsDone(goal, added); }
+    else if (goal && (next || open)) fsGoal(next || left[0], added);
+    else if (goal) goalSheet(id);
+    else if (next) select(next, false, added);
+    else if (open) fsLeftOut(left, added);
+    else fsToList();
+  }
+  function gSkip() { // on to the next one without a record; this one gets none
+    const left = fsLeft(), i = fsNth(view.sel), next = left.length ? left.find(x => fsNth(x) > i) : FS_ALL[i + 1];
+    if (next) { select(next); return; }
+    if (!left.length) { fsToList(); return; }
+    stopAll(); stopRec(); stopMine(); if (view.g === "say") gTo("rec"); else if (view.g === "comparing") gTo("cmp");
+    fsLeftOut(left);
+  }
+  function gAct(k) { // the buttons only the guided page has
+    const i = fsNth(view.sel);
+    if (k === "again") { view.p = 0; gTo("listen"); hear(); }
+    else if (k === "cont") gFinish("none");
+    else if (k === "yes" || k === "not") gFinish(k);
+    else if (k === "stop") { stopAll(); stopMine(); gTo("cmp"); }
+    else if (k === "retry") { const f = view.err; view.err = null; renderRec(); loadWave(); f(); }
+    else if (k === "mic") toggleRec();
+    else if (k === "set") NATIVE.openSettings();
+    else if (k === "prev") { if (i > 0) select(FS_ALL[i - 1]); }
+    else if (k === "skip") gSkip();
+  }
+  // its ends: all twelve done, the day's goal on the way, or the last sentence reached with some left out. One sheet, whatever comes together
+  const plums5 = () => `<div class="gd"><span class="plums">${Array.from({ length: GOAL }, () => plum(true)).join("")}</span></div>`;
+  const fsNextBox = (over, name, text) => `<div class="fs-next"><small>${over}</small><b>${name}</b><p>${text}</p></div>`;
+  const fsEnd = (away, to, text, added) => `<div class="gd-b"><button class="btn line" data-fs="home">${t_(away)}</button><button class="btn" data-fs="${to}"${added ? ` data-added="${added}"` : ""}>${text}</button></div>`;
+  function fsDone(goal, added) {
+    const c = C.cats[0], g = C.groups.find(x => x.id === c.group);
+    sheet(t_("fs_done"), `${goal ? `${plums5()}<p class="fs-gl">${t_("fs_done_goal", { n: GOAL })}</p>` : `<div class="fs-ok"><span>${I.check}</span><p>${t_("fs_done_n", { n: FS_ALL.length })}</p></div>`}${added ? addedNote(added) : ""}
+      ${fsNextBox(t_("fs_next"), `${esc(g.tr)}: ${esc(parts(c.tr))}`, t_("fs_basics", { n: byCat(c.id).length }))}${goal ? remAsk() : ""}
+      ${fsEnd(goal ? "fs_enough" : "fs_later", "topic", t_("fs_basics_go", { g: esc(g.tr) }))}`);
+  }
+  function fsGoal(id, added) { // id: the sentence to go on with
+    const s = sent(id);
+    sheet(t_("goal_done"), `${plums5()}<p class="fs-gl">${t_("fs_goal", { n: GOAL, m: GOAL })}</p>
+      ${fsNextBox(t_("fs_next_in"), `<span lang="ko">${esc(s.ko)}</span>`, `${t_("sentence_n", { a: fsNth(id) + 1, b: FS_ALL.length })} · ${esc(s.tr)}`)}${remAsk()}
+      ${fsEnd("fs_enough", id, t_("fs_keep"), added)}`);
+  }
+  function fsLeftOut(left, added) {
+    const one = left.length === 1; ls.set("lastFirst", left[0]); // "later": the course goes on with the first of them
+    sheet(t_(one ? "fs_left1" : "fs_left", { n: left.length }), `<ul class="rows">${left.map(id => `<li><button class="row" data-fs="${id}">${fsDot()}<span class="r-t">${koTr(sent(id))}</span></button></li>`).join("")}</ul>${added ? addedNote(added) : ""}
+      ${fsEnd("fs_later", left[0], t_(one ? "fs_left_go1" : "fs_left_go", { n: left.length }))}`);
+  }
+  function remAsk() { // the first time a goal is reached, with reminders off in the app: an offer to remind at this hour tomorrow
+    if (!NATIVE || !NATIVE.setReminder || appSet().remind || ls.get("remasked")) return "";
+    ls.set("remasked", "1");
+    return `<div class="gd-r"><p>${I.bell}<span>${t_("rem_q")}</span></p><div><button class="btn line" data-rem="0">${t_("rem_no")}</button><button class="btn" data-rem="1">${t_("rem_yes")}</button></div></div>`;
+  }
+
+  // the goal sheet: today's five, and on with the topic
   function goalSheet(id) {
-    const list = sentOnly(log.get()[day()]).map(x => C.sentences.find(s => s.id === x)).filter(Boolean);
-    const ask = NATIVE && NATIVE.setReminder && !appSet().remind && !ls.get("remasked");
-    if (ask) ls.set("remasked", "1");
-    sheet(t_("goal_done"), `<div class="gd"><span class="plums">${Array.from({ length: GOAL }, () => plum(true)).join("")}</span></div>
-      <ul class="rows">${list.map(s => `<li><span class="row"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></span></span><button class="ib say" data-say="${aud(s)}" aria-label="${t_("play")}">${I.speaker}</button></li>`).join("")}</ul>
-      ${ask ? `<div class="gd-r"><p>${I.bell}<span>${t_("rem_q")}</span></p><div><button class="btn line" data-rem="0">${t_("rem_no")}</button><button class="btn" data-rem="1">${t_("rem_yes")}</button></div></div>` : ""}
+    const list = sentOnly(log.get()[day()]).map(sent).filter(Boolean);
+    sheet(t_("goal_done"), `${plums5()}
+      <ul class="rows">${list.map(s => `<li><span class="row"><span class="r-t">${koTr(s)}</span></span>${sayBtn(s)}</li>`).join("")}</ul>
+      ${remAsk()}
       <div class="gd-b"><button class="btn line" data-gd="home">${t_("enough")}</button><button class="btn" data-gd="${id}">${t_("more5")}</button></div>`);
   }
   function openList() {
-    const done = new Set(store.get("done"));
+    const r = fsRec(), done = new Set(view.g ? FS_ALL.filter(id => r[id]) : store.get("done"));
     sheet(t_(view.words ? "list_w" : "list"), `<ul class="rows">${view.items.map(s => `<li><button class="row${s.id === view.sel ? " on" : ""}" data-pick="${s.id}"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></span>${done.has(s.id) ? `<span class="ck">${I.check}</span>` : ""}</button><button class="ib say" data-say="${aud(s)}" aria-label="${t_("play")}">${I.speaker}</button></li>`).join("")}</ul>`);
     const on = $(".sheet .row.on"); if (on) on.scrollIntoView({ block: "center" });
   }
@@ -545,8 +700,8 @@
     ["hg_v", "ㅏ a 아,ㅑ ya 야,ㅓ eo 어,ㅕ yeo 여,ㅗ o 오,ㅛ yo 요,ㅜ u 우,ㅠ yu 유,ㅡ eu 으,ㅣ i 이"],
     ["hg_w", "ㅐ ae 애,ㅒ yae 얘,ㅔ e 에,ㅖ ye 예,ㅘ wa 와,ㅙ wae 왜,ㅚ oe 외,ㅝ wo 워,ㅞ we 웨,ㅟ wi 위,ㅢ ui 의"],
   ].map(([k, l]) => [k, l.split(",").map(x => x.split(" "))]);
-  // the recording of one syllable: audio/w/hac00_normal.mp3 for 가. Only the first letter counts, so a word (안녕, 감사) names its recording in the data instead
-  const hgId = syl => "h" + syl.charCodeAt(0).toString(16);
+  // the recording of a syllable: audio/w/hac00_normal.mp3 for 가; of more than one said together: had6cac70 for 구거 (the same rule in build_content.py)
+  const hgId = x => "h" + [...x].map(c => c.charCodeAt(0).toString(16)).join("");
   function hangul() {
     app.innerHTML = `${subTop("#/", t_("hangul_t"))}<div class="hg">${HANGUL.map(([k, l]) => `<h2 class="sec">${t_(k)}</h2>
       <div class="hg-g">${l.map(([j, r, s]) => `<button data-say="${hgId(s)}" aria-label="${j} ${r}"><b lang="ko">${j}</b><small>${r}</small></button>`).join("")}</div>`).join("")}</div>`;
@@ -557,7 +712,7 @@
   // the file's form: 2 leaves out micok, which belongs to this phone (whether its microphone was explained and allowed)
   const FORMAT = 2, OWN = ["micok"];
   // what a file may put back, each value checked: ids must still exist, choices must be ones the app knows. Anything else in the file is left out
-  const isDay = x => /^\d{4}-\d{2}-\d{2}$/.test(x), isSent = x => C.sentences.some(s => s.id === x), isItem = x => isSent(x) || PAIRS.some(p => wordsOf(p).some(w => w.id === x));
+  const isDay = x => /^\d{4}-\d{2}-\d{2}$/.test(x), isSent = x => !!sent(x), isItem = x => isSent(x) || PAIRS.some(p => wordsOf(p).some(w => w.id === x));
   const idList = ok => v => { const a = JSON.parse(v); return Array.isArray(a) ? JSON.stringify([...new Set(a.filter(ok))]) : null; };
   const byKey = (ok, keep) => v => { const o = JSON.parse(v), r = {}; if (!o || typeof o !== "object" || Array.isArray(o)) return null; for (const [k, x] of Object.entries(o)) if (ok(k) && Array.isArray(x)) { const y = keep(k, x); if (y.length) r[k] = y; } return JSON.stringify(r); };
   const pairOf = id => PAIRS.find(p => p.id === id), one = (...a) => v => a.includes(v) ? v : null;
@@ -565,7 +720,9 @@
     lang: v => LANGS.some(l => l.code === v) ? v : null,
     done: idList(isItem), fav: idList(isSent), again: idList(isSent),
     log: byKey(isDay, (k, a) => [...new Set(a.filter(isItem))]),
-    last: v => isSent(+v) ? String(+v) : null,
+    last: v => (sent(+v) || {}).cat ? String(+v) : null,
+    course: one("first"), lastFirst: v => FS_ALL.includes(+v) ? String(+v) : null,
+    first: v => { const o = JSON.parse(v), r = {}; for (const id of FS_ALL) if (o && [1, 2].includes(o[id])) r[id] = o[id]; return JSON.stringify(r); },
     guided: one("1"), remasked: one("1"), "show.tr": one("0", "1"), "show.rom": one("0", "1"), "show.read": one("0", "1"),
     rate: v => RATES.includes(+v) ? v : null, goalday: v => isDay(v) ? v : null,
     qmiss: byKey(pairOf, (k, a) => a.filter(i => Number.isInteger(i) && i >= 0 && i < pairOf(k).sets.length)),
@@ -604,26 +761,26 @@
   /* ---------- how to use: what a learner wants to do, one folded card each; the first two are done in order, so their steps are numbered ---------- */
   function guide() {
     const ko = x => `<span lang="ko">${x}</span>`, open = k => t_("g_open", { x: t_(k) });
-    const cur = C.sentences.find(x => x.id === +ls.get("last")), s = cur ? nextUp(cur) : byCat(C.cats[0].id)[0], sent = `#/c/${s.cat}/${s.id}`;
+    const go = goOn().href; // the sentence to go on with
     // a card: its colour and icon, title, steps [chip, chip content, name as on the button, one line], the other buttons of that screen, where its button goes
     const cards = [
       [I.mic, "g1", [["round", I.play, t_("step_1"), t_("g1a")], ["", I.mic, t_("record"), t_("g1b")], ["", I.cmp, t_("compare"), t_("g1c")],
           ["line", I.check, `${t_("j_same")} · ${t_("j_not")}`, t_("g1d", { a: t_("j_same"), b: t_("j_not"), r: t_("q_review") }).replace("|", "<br>")]],
-        [[I.eye, "hide_hints"], [I.list, "list"], [I.mark, "save"], [`<span class="dd-b">1×${I.down}</span>`, "speed"], [I.loop, "repeat"], [I.cont, "autoplay"], [I.bulb, "tip"], [I.help, "rules_t"]], sent, t_("g1_go")],
+        [[I.eye, "hide_hints"], [I.list, "list"], [I.mark, "save"], [`<span class="dd-b">1×${I.down}</span>`, "speed"], [I.loop, "repeat"], [I.cont, "autoplay"], [I.bulb, "tip"], [I.help, "rules_t"]], go, t_("g1_go")],
       [I.wave, "g2", [["ghost", I.wave, t_("q_sounds"), t_("g2a", { x: ko(PAIRS[0].title) })], ["round", I.play, t_("listen_choose"), t_("g2b", { n: ROUND })], ["green", I.check, t_("g2c_t"), t_("g2c")], ["", I.mic, t_("listen_repeat"), t_("g2d")]],
         null, "#/practice/sounds", open("q_sounds")],
       [I.hangul, "g3", [["ghost", `<b lang="ko">ㄱ</b>`, t_("g3a_t"), t_("g3a", { x: ko("ㅏ") })], ["ghost", "<small>g/k</small>", t_("g3b_t"), t_("g3b")]], null, "#/hangul", open("hangul_t")],
-      [I.cards, "q_review", [["ghost", I.cards, t_("q_review"), t_("g4a", { n: 5, b: t_("j_not") })], ["ghost", I.eyeOff, t_("g4b_t"), t_("g4b")]], null, reviewSet().length ? "#/review" : sent, open("q_review")],
+      [I.cards, "q_review", [["ghost", I.cards, t_("q_review"), t_("g4a", { n: 5, b: t_("j_not") })], ["ghost", I.eyeOff, t_("g4b_t"), t_("g4b")]], null, reviewSet().length ? "#/review" : go, open("q_review")],
       [I.mark, "g5", [["ghost", I.mark, t_("save"), t_("g5a")], ["ghost", I.list, t_("nav_saved"), t_("g5b", { a: t_("saved_sentences"), b: t_("saved_recordings") })], ["ghost", I.mic, t_("s_recordings"), t_("g5c", { mb: mb(REC_BYTES) })]], null, "#/saved", open("nav_saved")],
       [I.chart, "g6", [["ghost", I.check, t_("goal"), t_("g6a", { n: GOAL, h: t_("nav_home") })], ["ghost", I.chart, t_("nav_learning"), t_("g6b")], NATIVE && ["ghost", I.bell, t_("s_remind"), t_("g6c", { s: t_("settings") })]], null, "#/learning", open("nav_learning")],
       [I.chat, "ask", [["ghost", I.chat, t_("ask_start"), t_("g7a", { apps: feedback().map(x => esc(x.app)).join(" · ") })], ["ghost", I.share, t_("share"), t_("g7b")], ["ghost", I.clock, t_("g7c_t"), t_("g7c")]], null, "#/ask", open("ask")],
       [I.aa, "g8", [["ghost", I.gear, t_("settings"), t_("g8a")], ["ghost", I.trans, t_("s_show_tr"), t_("g8b")], T.read && ["ghost", I.speaker, t_("s_show_read"), t_("g8r")], ["ghost", I.aa, t_("s_show_rom"), t_("g8c")],
           ["ghost", I.speaker, t_("s_audio"), t_("g8d")], ["ghost", I.share, t_("exp"), t_("g8e")]], null, "#/settings", open("settings")],
     ];
-    app.innerHTML = `${subTop("#/settings", t_("s_guide"))}<div class="ug">${cards.map(([ic, k, steps, others, to, go], n) => `<details><summary><span class="k${n + 1}">${ic}</span><b>${t_(k)}</b>${I.down}</summary>
-      <ol class="ug-s${n < 2 ? "" : " flat"}">${steps.filter(Boolean).map(([c, chip, b, text], i) => `<li><span class="ug-k ${c}">${n < 2 ? `<i>${i + 1}</i>` : ""}${chip}</span><span class="ug-t"><b>${b}</b><small>${text}</small></span></li>`).join("")}</ol>
+    app.innerHTML = `${subTop("#/settings", t_("s_guide"))}<div class="ug">${cards.map(([ic, k, steps, others, to, text], n) => `<details><summary><span class="k${n + 1}">${ic}</span><b>${t_(k)}</b>${I.down}</summary>
+      <ol class="ug-s${n < 2 ? "" : " flat"}">${steps.filter(Boolean).map(([c, chip, b, line], i) => `<li><span class="ug-k ${c}">${n < 2 ? `<i>${i + 1}</i>` : ""}${chip}</span><span class="ug-t"><b>${b}</b><small>${line}</small></span></li>`).join("")}</ol>
       ${others ? `<div class="ug-o"><h3>${t_("g_other")}</h3><ul>${others.map(([c, key]) => `<li>${c}${t_(key)}</li>`).join("")}</ul></div>` : ""}
-      <div class="ug-go"><a class="btn" href="${to}">${go}${I.arrow}</a></div></details>`).join("")}</div>`;
+      <div class="ug-go"><a class="btn" href="${to}">${text}${I.arrow}</a></div></details>`).join("")}</div>`;
   }
   function settings(page) {
     const set = appSet(), canImport = !NATIVE || !!NATIVE.saveFile; // the app picks files from 1.4 on
@@ -632,7 +789,7 @@
     const sub = (title, html) => { app.innerHTML = `${subTop("#/settings", title)}<div class="s-page">${html}</div>`; };
     if (page === "recordings") { sub(t_("s_recordings"), `<p class="big rec-use">${useNow}</p><p>${t_("s_rec_note")}</p><a class="btn line" href="#/saved/rec">${t_("saved_recordings")}</a><button class="txt" data-clear>${t_("s_rec_clear")}</button>`); useText(); return; }
     if (page === "about") {
-      const inside = [t_("about_n1", { s: C.sentences.length, c: C.cats.length, g: C.groups.length }), t_("about_n2", { n: PAIRS.length }), LANGS.map(l => l.name).join(" · ")];
+      const inside = [t_("about_n1", { s: TOPICS.length, c: C.cats.length, g: C.groups.length }), t_("about_n2", { n: PAIRS.length }), LANGS.map(l => l.name).join(" · ")];
       sub(t_("s_about_app"), `<p>${t_("about_1")}</p><p class="ab-k">${t_("about_free")}</p><p>${t_("about_why")}</p>
         <h2>${t_("about_in")}</h2><ul class="ab-l">${inside.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
         <h2>${t_("about_how")}</h2><ol class="ab-l">${["about_h1", "about_h2", "about_h3"].map(k => `<li>${t_(k)}</li>`).join("")}</ol>`);
@@ -738,14 +895,13 @@
 
   /* ---------- routes ---------- */
   const trail = []; // pages visited, so a back arrow goes back instead of adding a page
-  let guideId = null; // the sentence a new learner is sent to
   function route() {
     if (first) return drawFirst(); // no page before the language
-    contStop(); stopAll(); stopRec(); stopMine(); quiz = null; qAudio.pause(); sayAudio.pause(); dropSheet();
+    contStop(); stopAll(); stopRec(); stopMine(); if (view) clearTimeout(view.timer); quiz = null; qAudio.pause(); sayAudio.pause(); dropSheet();
     const h = here();
-    // a new learner (nothing practised, nothing opened) starts on the first sentence, with its steps shown
-    if (h === "#/" && !demo && !ls.get("guided") && !ls.get("last") && !store.get("done").length && !Object.keys(log.get()).length) {
-      ls.set("guided", "1"); const f = byCat(C.cats[0].id)[0]; guideId = f.id; location.replace(`#/c/${f.cat}/${f.id}`); return;
+    // a new learner (nothing practised, nothing opened) starts First steps
+    if (h === "#/" && FS_ALL.length && !demo && !ls.get("guided") && !ls.get("last") && !store.get("done").length && !Object.keys(log.get()).length) {
+      ls.set("guided", "1"); ls.set("course", "first"); location.replace(`#/first/${fsUp()}`); return;
     }
     if (trail[trail.length - 2] === h) trail.pop(); else if (trail[trail.length - 1] !== h) trail.push(h);
     draw(h);
@@ -753,10 +909,12 @@
     if (view) paint();
   }
   function draw(h) { // the page for this address
-    const [, a, b, c] = h.slice(1).split("/"), favs = a === "fav" ? store.get("fav").slice().reverse().map(id => C.sentences.find(s => s.id === id)).filter(Boolean) : [];
+    const [, a, b, c] = h.slice(1).split("/"), favs = a === "fav" ? store.get("fav").slice().reverse().map(sent).filter(Boolean) : [];
     view = null; let nav = "home", bare = true;
-    if (a === "c" && C.cats.some(x => x.id === b)) { const k = C.cats.find(x => x.id === b); study({ title: esc(k.tr), items: byCat(b), base: `#/c/${b}`, back: `#/g/${k.group}`, sel: +c, cat: b, guide: guideId }); guideId = null; }
-    else if (a === "review" && reviewSet().length) study({ title: t_("q_review"), items: reviewSet().map(id => C.sentences.find(s => s.id === id)), base: "#/review", back: "#/", sel: +b, hide: true, inOrder: true });
+    if (a === "c" && C.cats.some(x => x.id === b)) { const k = C.cats.find(x => x.id === b); study({ title: esc(k.tr), items: byCat(b), base: `#/c/${b}`, back: `#/g/${k.group}`, sel: +c, cat: b }); }
+    else if ((a === "first" || a === "free") && FS_ALL.includes(+b)) study({ title: t_("fs"), items: FS_ALL.map(sent), base: `#/${a}`, back: "#/first", sel: +b, fs: true, g: a === "first" ? "listen" : null }); // guided, or the ordinary page over the same twelve
+    else if ((a === "first" || a === "free") && FS_ALL.length) fsList();
+    else if (a === "review" && reviewSet().length) study({ title: t_("q_review"), items: reviewSet().map(sent), base: "#/review", back: "#/", sel: +b, hide: true, inOrder: true });
     else if (a === "hangul") hangul();
     else if (favs.length) study({ title: t_("nav_saved"), items: favs, base: "#/fav", back: "#/saved", sel: +b });
     else if (a === "am" && b) amView(b, c);
@@ -771,12 +929,12 @@
       else if (a === "ask") { nav = a; ask(); }
       else home();
     }
-    document.body.className = `v-${a || "home"}${bare ? " bare" : ""}${view && !view.mini ? " v-study" : ""}`;
+    document.body.className = `v-${a === "first" ? "fs" : a || "home"}${bare ? " bare" : ""}${view && !view.mini ? " v-study" : ""}`;
     document.querySelectorAll("[data-nav]").forEach(el => { const on = el.dataset.nav === nav; el.classList.toggle("on", on); on ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current"); });
   }
 
   /* ---------- another language without reloading: the page is drawn again off screen, and only what differs changes on screen ---------- */
-  let relang = null; // while switching: the state the new drawing keeps (the sentence on screen, the quiz)
+  let relang = null; // while switching: what the new drawing goes on with (the sentence on screen, the quiz)
   function morph(a, b) { // make a look like b, keeping a's nodes where they match (pictures, drawn waveforms, playing state)
     if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) { a.replaceWith(b); return; }
     if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
@@ -793,7 +951,7 @@
     turning = l; const L = await ready(l); if (turning !== l) return;
     ls.set("lang", l.code); useLang(L);
     const y = window.scrollY, old = [...app.childNodes];
-    relang = { quiz, view: view && !view.mini ? { p: view.p, judge: view.judge, hide: view.hide, guide: view.guide, step: view.step } : null };
+    relang = { quiz, view: view && !view.mini ? view : null };
     try {
       morphKids($(".top"), nodes(topHtml())); morphKids($(".nav"), nodes(navHtml()));
       draw(here());
@@ -822,9 +980,17 @@
   let loaded = ""; // file now in the shared audio element
   const curUrl = () => { if (!view) return ""; const s = view.items.find(x => x.id === view.sel); return src(s ? aud(s) : view.sel, file()); };
   const dur = () => loaded === curUrl() && isFinite(audio.duration) && audio.duration ? audio.duration : wave ? wave.dur : 0;
-  function setPlay(on) { const b = $(".detail .play"); if (b && !b.classList.contains("gap")) b.querySelector(".ic").innerHTML = on ? I.pause : I.play; }
+  function setPlay(on) { // the round button beside the waveform, and the big one of the guided page
+    const b = $(".detail .play"), g = $(".dock [data-act=play] .ic"); if (b && !b.classList.contains("gap")) b.querySelector(".ic").innerHTML = on ? I.pause : I.play; if (g) g.innerHTML = on ? I.pause : I.play;
+  }
   function stopAll() { audio.pause(); loaded = ""; setPlay(false); }
-  function ensure() { const u = curUrl(); if (loaded !== u) { audio.src = u; loaded = u; } audio.defaultPlaybackRate = audio.playbackRate = pr(); audio.loop = opt.loop; }
+  function ensure() { const u = curUrl(); if (loaded !== u) { audio.src = u; loaded = u; } audio.defaultPlaybackRate = audio.playbackRate = pr(); audio.loop = looping(); }
+  const looping = () => opt.loop && !(view && (view.mini || view.g)); // the repeat button is on the ordinary page only
+  function hear() { // the original, on from where it was stopped or from its start
+    stopMine(); if (view.added) { view.added = null; $(".detail .added").remove(); }
+    const p = view.p; if (loaded !== curUrl()) { ensure(); if (p > 0 && p < 1) seekTo(p); } else ensure();
+    audio.play().catch(() => setPlay(false)); setPlay(true);
+  }
   const realDur = () => dur() / pr(); // how long it sounds at the chosen rate
   function seekTo(p) {
     view.p = Math.min(1, Math.max(0, p)); ensure();
@@ -836,13 +1002,13 @@
   const shapes = new Map(); // url -> promise of shape
   let wave = null; // shape of the file on screen
   function shapeOfUrl(url) {
-    if (!shapes.has(url)) shapes.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(decodeBuf).then(shapeOf));
+    if (!shapes.has(url)) shapes.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(decodeBuf).then(shapeOf).catch(e => { shapes.delete(url); throw e; })); // one that did not come is asked for again
     return shapes.get(url);
   }
   function loadWave() {
     wave = null; const id = view.sel, url = curUrl();
     paint();
-    shapeOfUrl(url).then(w => { if (curUrl() !== url) return; wave = w; paint(); })
+    shapeOfUrl(url).then(w => { if (curUrl() !== url) return; wave = w; const b = $(".detail .wave"); if (b) { b.hidden = false; $(".detail .seek").hidden = true; } paint(); })
       .catch(() => { // no waveform: fall back to a plain slider
         if (curUrl() !== url) return;
         const w = $(".detail .wave"); if (!w) return; w.hidden = true; $(".detail .seek").hidden = false;
@@ -854,7 +1020,7 @@
   const ACC = "#B33F2C", DIM = "#B9A68F", ME = "#68794E", ME_DIM = "#B9C2A6";
   // one time line for both rows: my voice starts where the sample voice starts
   function line() {
-    const d = realDur(), t = take();
+    const d = realDur(), t = onTake();
     if (!t || !t.shape) return { T: d, off: 0 };
     const off = (wave ? wave.on / pr() : 0) - (t.shape.on - t.shape.a);
     return { T: Math.max(d, off + (t.shape.b - t.shape.a)), off };
@@ -881,7 +1047,7 @@
     const d = realDur(), playing = loaded === curUrl() && !audio.paused, mid = view.p > 0 && view.p < 1;
     $(".detail .time").textContent = playing || mid ? fmt(view.p * d) : fmtD(d);
     const sk = $(".detail .seek"); sk.value = view.p * 1000; sk.style.setProperty("--v", view.p * 100 + "%");
-    const { T: len, off } = line(), t = take(), box = $(".detail .wave");
+    const { T: len, off } = line(), t = onTake(), box = $(".detail .wave");
     if (!box.hidden) { box.setAttribute("aria-valuenow", Math.round(view.p * 100)); bars(box, len, 0, wave && wave.env, mid ? view.p * d : -1, ACC, DIM, pr()); }
     const me = $(".detail .wave.me"), on = mineAt >= 0;
     if (!me) return;
@@ -902,7 +1068,8 @@
     if (!audio.paused) raf = requestAnimationFrame(tick);
   }
   ["play", "pause", "seeked", "loadedmetadata"].forEach(ev => audio.addEventListener(ev, tick));
-  audio.addEventListener("ended", () => { if (!audio.loop) { setPlay(false); if (view) view.p = 0; } cancelAnimationFrame(raf); paint(); if (cont && !cont.gap) contGap(); });
+  audio.addEventListener("ended", () => { if (!audio.loop) { setPlay(false); if (view) view.p = 0; } cancelAnimationFrame(raf); paint(); if (cont && !cont.gap) contGap(); else if (view && view.g === "listen" && loaded === curUrl()) gSay(); });
+  audio.addEventListener("error", () => { if (!view || loaded !== curUrl()) return; loaded = ""; setPlay(false); if (view.g) gFail(); }); // forgotten, so that playing it again asks for it again
 
   /* ---------- continuous listening: each sentence twice, a pause to say it back, then the next ---------- */
   const CONT_TIMES = 2;
@@ -971,12 +1138,12 @@
   async function loadTakes(id) {
     const list = await recs.of(id);
     if (!view || view.sel !== id) return;
-    takes = list; picked = list.length ? list[0].k : null;
+    takes = list; picked = list.length ? list[0].k : null; if (view.g && !list.length && G_STEP[view.g] > 2) view.g = "rec"; // the last one deleted
     renderRec(); prepTake();
   }
   async function prepTake() { // decode the chosen recording once, for its waveform and for playing
     const t = take(); if (!t || t.buf) { paint(); return; }
-    try { t.buf = await decodeBuf(await t.blob.arrayBuffer()); t.shape = shapeOf(t.buf); } catch { t.shape = null; }
+    try { t.buf = await decodeBuf(await t.blob.arrayBuffer()); t.shape = shapeOf(t.buf); } catch { t.shape = null; t.bad = true; if (view && view.g) renderRec(); }
     paint();
   }
   const when = ms => {
@@ -986,22 +1153,27 @@
   let rec = null; // {mr, id}
   async function toggleRec() {
     if (rec) { rec.mr.stop(); return; }
-    const v = view, id = view.sel;
+    const v = view, id = view.sel, was = mic; mic = null;
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch { if (!NATIVE) alert(t_("no_mic")); return; } // the app explains it itself
+    catch { // the guided page goes on without; said in words when asked for again, and on the ordinary page (the app explains it itself)
+      mic = mic || "no"; if (view === v && v.g) renderRec();
+      if (!NATIVE && (!v.g || was)) alert(t_("no_mic"));
+      return;
+    }
     ls.set("micok", "1"); // the microphone is allowed: no need to explain it again
     // while the phone asked, the learner moved to another sentence or page, or a second tap already started recording
     if (view !== v || view.sel !== id || rec) { stream.getTracks().forEach(t => t.stop()); return; }
-    contStop(); stopAll(); stopMine();
-    const chunks = []; view.judge = null;
+    contStop(); stopAll(); stopMine(); sayAudio.pause();
+    const chunks = []; view.judge = null; if (v.g) { clearTimeout(v.timer); Object.assign(v, { g: "rec", run: null, err: null }); }
     let mr; try { mr = new MediaRecorder(stream, { audioBitsPerSecond: 48000 }); } catch { mr = new MediaRecorder(stream); }
     mr.ondataavailable = e => chunks.push(e.data);
     mr.onstop = async () => {
       stream.getTracks().forEach(t => t.stop()); rec = null;
       const blob = new Blob(chunks, { type: mr.mimeType });
       const r = { sid: id, t: Date.now(), type: mr.mimeType, size: blob.size, blob };
-      await recs.add({ ...r }); if (view && view.sel === id) guideStep(3); // practised only once judged after comparing
+      await recs.add({ ...r }); // practised only once judged after comparing
+      if (view === v && v.g && v.sel === id) { v.g = "cmp"; window.scrollTo(0, 0); }
       if (view && view.sel === id) await loadTakes(id); else renderRec();
     };
     const me = rec = { mr, id, t0: Date.now() }; mr.start(); renderRec();
@@ -1029,10 +1201,20 @@
   function playSample() { // the sample once from the start, for comparing
     return new Promise(res => {
       stopMine(); ensure(); audio.loop = false; audio.currentTime = 0;
-      const done = () => { audio.removeEventListener("ended", done); audio.removeEventListener("pause", done); audio.loop = opt.loop; res(audio.ended); };
-      audio.addEventListener("ended", done); audio.addEventListener("pause", done);
-      audio.play(); setPlay(true);
+      const ev = ["ended", "pause", "error"], done = () => { ev.forEach(x => audio.removeEventListener(x, done)); audio.loop = looping(); res(audio.ended); };
+      ev.forEach(x => audio.addEventListener(x, done));
+      audio.play().catch(done); setPlay(true);
     });
+  }
+  async function compare() { // the sample, a short pause, my recording; the question only once both were heard to the end
+    contStop(); sayAudio.pause();
+    const v = view, id = v.sel, tk = take(); if (v.g) gTo("comparing");
+    const run = v.run = {}, same = () => view === v && v.sel === id && v.run === run && take() === tk; // still this comparison
+    if (tk && !tk.buf) await prepTake();
+    let ok = same() && await playSample() && same();
+    if (ok) { await new Promise(r => setTimeout(r, 450)); ok = same() && audio.paused && await playMine(tk) && same(); }
+    if (!same()) return;
+    if (v.g) gTo(ok ? "judge" : "cmp"); else if (ok) { v.judge = id; renderRec(); }
   }
   // the chosen recording as a small WAV file (16 kHz, mono), which messengers and phones all play
   async function wavOf(t) {
@@ -1093,12 +1275,23 @@
     }
     const gd = on("[data-gd]"); if (gd) {
       const v = gd.dataset.gd;
-      closeSheet(() => { if (v === "home") { location.hash = "#/"; return; } const n = nextUp(C.sentences.find(s => s.id === +v)); if (view && view.items.includes(n)) select(n.id); else location.hash = `#/c/${n.cat}/${n.id}`; });
+      closeSheet(() => { // on in the sentence's topic; among First steps, where learning goes on
+        if (v === "home") { location.hash = "#/"; return; } const cur = sent(+v), n = cur.cat && !(view && view.fs) && nextUp(cur);
+        if (n && view && view.items.includes(n)) select(n.id); else location.hash = n ? at(n) : goOn().href;
+      });
+      return;
+    }
+    const fs = on("[data-fs]"); if (fs) { // First steps: its list, and the sheets at its ends
+      const v = fs.dataset.fs, added = +fs.dataset.added || null;
+      if (v === "start") { ls.set("course", "first"); ls.set("guided", "1"); location.hash = `#/first/${fsUp()}`; }
+      else if (v === "leave") { ls.del("course"); draw(here()); window.scrollTo(0, 0); }
+      else closeSheet(() => { if (v === "home" || v === "topic") location.hash = v === "home" ? "#/" : `#/c/${C.cats[0].id}`; else select(+v, false, added); });
       return;
     }
     if (on("[data-shareapp]")) { shareApp(); return; }
     if (on("[data-clear]")) { askOk(t_("s_rec_ask"), t_("delete"), () => recs.clear().then(useText)); return; }
-    const rk = on("[data-rec]"); if (rk) { recs.all().then(l => { const r = l.find(x => x.k === +rk.dataset.rec); if (!r) return; URL.revokeObjectURL(sayAudio.src); sayAudio.src = URL.createObjectURL(r.blob); sayAudio.playbackRate = 1; sayAudio.play().catch(() => {}); }); return; }
+    if (rec && view && view.g && on("[data-say], [data-rec]")) return; // nothing else sounds in a guided recording
+    const rk = on("[data-rec]"); if (rk) { if (view) { stopAll(); stopMine(); } recs.all().then(l => { const r = l.find(x => x.k === +rk.dataset.rec); if (!r) return; URL.revokeObjectURL(sayAudio.src); sayAudio.src = URL.createObjectURL(r.blob); sayAudio.playbackRate = 1; sayAudio.play().catch(() => {}); }); return; }
     const say = on("[data-say]"); if (say) { if (view) { stopAll(); stopMine(); } sayAudio.src = src(pid(say.dataset.say), file()); sayAudio.defaultPlaybackRate = sayAudio.playbackRate = pr(); sayAudio.play().catch(() => {}); return; }
     if (quiz) {
       const q = on("[data-q], [data-qpick], [data-qm]"); if (!q) return;
@@ -1110,6 +1303,8 @@
       return;
     }
     if (!view) return;
+    const gb = on("[data-g]"); if (gb) { gAct(gb.dataset.g); return; }
+    const dk = on("[data-delk]"); if (dk) { const id = view.sel; askOk(t_("del_take_q"), t_("delete"), async () => { sayAudio.pause(); await recs.del(+dk.dataset.delk); if (view && view.sel === id) loadTakes(id); }); return; }
     if (on("[data-rules]")) return openRules();
     if (on("[data-list]")) return openList();
     const pick = on("[data-pick]"); if (pick) { const id = pid(pick.dataset.pick); closeSheet(() => { if (id !== view.sel) select(id); }); return; }
@@ -1120,14 +1315,13 @@
       case "play":
         if (cont) { contStop(); audio.pause(); setPlay(false); break; }
         if (loaded === curUrl() && !audio.paused) { audio.pause(); setPlay(false); }
-        else if (opt.cont && !view.mini) { cont = { n: 1, gap: null }; contPlay(); }
-        else { stopMine(); const p = view.p; if (loaded !== curUrl()) { ensure(); if (p > 0 && p < 1) seekTo(p); } else ensure(); if (view.mini) audio.loop = false; audio.play().catch(() => setPlay(false)); setPlay(true); }
-        if (!view.mini) guideStep(2);
+        else if (opt.cont && !view.mini && !view.g) { cont = { n: 1, gap: null }; contPlay(); }
+        else { sayAudio.pause(); hear(); }
         break;
       case "hide": // in review only for this visit; elsewhere kept for the next sentences
         view.hide = !view.hide; if (view.base !== "#/review") opt.hide = view.hide;
         t.setAttribute("aria-pressed", view.hide); t.innerHTML = view.hide ? I.eyeOff : I.eye; renderDetail(); prepTake(); break;
-      case "deltake": { const tk = take(); if (tk) askOk(t_("del_take_q"), t_("delete"), async () => { stopMine(); await recs.del(tk.k); if (view && view.sel === id) { view.judge = null; loadTakes(id); } }); break; }
+      case "deltake": { const tk = take(); if (tk) askOk(t_("del_take_q"), t_("delete"), async () => { stopMine(); await recs.del(tk.k); if (view && view.sel === id) { if (view.g) { stopAll(); gTo("cmp"); } else view.judge = null; loadTakes(id); } }); break; }
       case "loop": opt.loop = !opt.loop; if (opt.loop && opt.cont) { opt.cont = false; contStop(); } audio.loop = opt.loop; modes(); break;
       case "cont": opt.cont = !opt.cont; if (opt.cont) { opt.loop = false; audio.loop = false; } else contStop(); modes(); break;
       case "fav": { const v = store.toggle("fav", id); rev = null; t.classList.toggle("on", v); t.setAttribute("aria-pressed", v); break; }
@@ -1136,17 +1330,11 @@
       case "prev": if (i > 0) select(view.items[i - 1].id); break;
       case "next": if (i < view.items.length - 1) select(view.items[i + 1].id); break;
       case "rec": // before the very first recording, what it is for, ahead of the phone's microphone question
-        // its button has words of its own, so renaming the steps leaves it as it is; marked seen once the microphone is allowed (toggleRec)
-        if (!rec && !demo && !ls.get("micok")) { askOk(t_("mic_why"), t_(T.ui.mic_ok ? "mic_ok" : "step_2"), toggleRec); break; }
+        // marked seen once the microphone is allowed (toggleRec)
+        if (!rec && !demo && !ls.get("micok")) { askOk(t_("mic_why"), t_("mic_ok"), toggleRec); break; }
         toggleRec(); break;
       case "mine": contStop(); if (mineSrc) { stopMine(); paint(); } else playMine(take()); break;
-      case "compare": contStop(); (async () => { // the sample, a short pause, my recording; the question only once both were heard to the end
-          const tk = take(), same = () => view && view.sel === id && take() === tk;
-          if (tk && !tk.buf) await prepTake();
-          if (!same() || !await playSample() || !same()) return;
-          await new Promise(r => setTimeout(r, 450));
-          if (!same() || !audio.paused || !await playMine(tk) || !same()) return;
-          view.judge = id; renderRec(); guideStep(4); })(); break;
+      case "compare": compare(); break;
       case "send": send(); break;
     }
   });
@@ -1155,7 +1343,7 @@
     if (el.matches("[data-srate]")) { setRate(+el.value); return; }
     if (el.matches("[data-impf]")) { if (el.files[0]) importProgress(el.files[0]); return; }
     if (el.matches("[data-qrate]")) { setRate(+el.value); quizSay(); return; }
-    if (el.matches("[data-take]")) { stopMine(); picked = +el.value; if (view) view.judge = null; renderRec(); prepTake(); return; } // another take: compare it again before judging
+    if (el.matches("[data-take]")) { stopMine(); picked = +el.value; if (view.g) { stopAll(); gTo("cmp"); } else { view.judge = null; renderRec(); } prepTake(); return; } // another take: compare it again before judging
     if (el.matches("[data-rate]") && view) {
       const was = file(), playing = loaded && !audio.paused;
       setRate(+el.value);
@@ -1170,14 +1358,24 @@
     else if (k === "time") { if (NATIVE.setReminder) NATIVE.setReminder(true, el.value); }
     else if (k === "update") { if (NATIVE.setUpdate) NATIVE.setUpdate(el.value); }
   });
-  // the app answers here: notifications not allowed, a language downloaded or not
-  window.hanamNative = msg => { if (msg && asked[msg.lang]) asked[msg.lang](msg.ok); if (msg && msg.remind === false) { const s = $("[data-set=remind]"); if (s) { s.checked = false; $("[data-set=time]").parentElement.hidden = true; } } };
+  // the app answers here: notifications not allowed, a language downloaded or not, the microphone refused for good (from 1.7 on)
+  window.hanamNative = msg => {
+    if (!msg) return;
+    if (asked[msg.lang]) asked[msg.lang](msg.ok);
+    if (msg.remind === false) { const s = $("[data-set=remind]"); if (s) { s.checked = false; $("[data-set=time]").parentElement.hidden = true; } }
+    if (msg.mic === false) { mic = "off"; micLeft = false; if (view && view.g) renderRec(); else askOk(`${t_("fs_mic_off")} ${t_("fs_mic_set")}`, t_("fs_open_set"), () => NATIVE.openSettings()); }
+  };
+  // back from the phone's settings: it can be tried again. The page is also out of sight for a moment while the phone asks, but that is before the answer "off"
+  document.addEventListener("visibilitychange", () => {
+    if (mic !== "off") return;
+    if (document.hidden) micLeft = true; else if (micLeft) { mic = null; if (view && view.g) renderRec(); }
+  });
 
   // drag on the waveform to move through the sentence
   document.addEventListener("pointerdown", e => {
-    const w = e.target.closest(".detail .wave:not(.me)"); if (!w || !view) return;
+    const w = e.target.closest(".detail .wave:not(.me)"); if (!w || !view || view.g && G_STEP[view.g] < 2) return;
     e.preventDefault(); w.focus(); w.setPointerCapture(e.pointerId);
-    contStop();
+    contStop(); if (view.g === "comparing") gAct("stop");
     const at = ev => { const r = w.getBoundingClientRect(), d = realDur(), len = line().T || d; seekTo(d ? (ev.clientX - r.left) / r.width * len / d : 0); };
     const up = () => { w.removeEventListener("pointermove", at); w.removeEventListener("pointerup", up); w.removeEventListener("pointercancel", up); };
     at(e); w.addEventListener("pointermove", at); w.addEventListener("pointerup", up); w.addEventListener("pointercancel", up);
@@ -1188,7 +1386,7 @@
   });
   document.addEventListener("keydown", e => {
     if (e.key === "Enter" && e.target.matches("[data-search]")) e.target.blur();
-    else if (e.target.matches(".wave") && view && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); seekTo(view.p + (e.key === "ArrowRight" ? .05 : -.05)); }
+    else if (e.target.matches(".wave") && view && !(view.g && G_STEP[view.g] < 2) && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); seekTo(view.p + (e.key === "ArrowRight" ? .05 : -.05)); }
   });
 
   document.addEventListener("toggle", e => { // the guide: opening a card folds the others, and the opened one stays in view
