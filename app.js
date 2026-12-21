@@ -1292,8 +1292,9 @@
   function setPlay(on) { // the round button beside the waveform, and the big one of the guided page
     const b = $(".detail .play"), g = $(".dock [data-act=play] .ic"); if (b && !b.classList.contains("gap")) b.querySelector(".ic").innerHTML = on ? I.pause : I.play; if (g) g.innerHTML = on ? I.pause : I.play;
   }
+  let want = null; // a place asked for while the file is on its way
   function stopAll() { audio.pause(); loaded = ""; setPlay(false); }
-  function ensure() { const u = curUrl(); if (loaded !== u) { audio.src = u; loaded = u; } audio.defaultPlaybackRate = audio.playbackRate = pr(); audio.loop = looping(); }
+  function ensure() { const u = curUrl(); if (loaded !== u) { audio.src = copies.get(u) || u; loaded = u; want = null; } audio.defaultPlaybackRate = audio.playbackRate = pr(); audio.loop = looping(); }
   const looping = () => opt.loop && !(view && (view.mini || view.g || view.h)); // the repeat button is on the ordinary page only
   function hear() { // the original, on from where it was stopped or from its start
     stopMine(); if (view.added) { view.added = null; $(".detail .added").remove(); }
@@ -1303,15 +1304,18 @@
   const realDur = () => dur() / pr(); // how long it sounds at the chosen rate
   function seekTo(p) {
     view.p = Math.min(1, Math.max(0, p)); ensure();
-    const set = () => { if (isFinite(audio.duration)) audio.currentTime = view.p * audio.duration; };
-    audio.readyState >= 1 ? set() : audio.addEventListener("loadedmetadata", set, { once: true });
+    const c = copies.get(curUrl()), s = audio.seekable;
+    if (audio.readyState < 1) want = view.p;
+    else if (c && audio.src !== c && !(s.length && s.end(s.length - 1) > 0)) { const on = !audio.paused; loaded = ""; ensure(); want = view.p; if (on) audio.play().catch(() => setPlay(false)); } // it began before the copy was there
+    else if (isFinite(audio.duration)) audio.currentTime = view.p * audio.duration;
     paint();
   }
+  function fromStart() { ensure(); audio.loop = false; want = null; audio.currentTime = 0; }
   // the real recording drawn as bars; the played part turns red
-  const shapes = new Map(); // url -> promise of shape
+  const shapes = new Map(), copies = new Map(); // url -> promise of shape; url -> address of the same file in memory. The Android app hands out whole files only, and a sound from there cannot be moved to another place: the copy can
   let wave = null; // shape of the file on screen
   function shapeOfUrl(url) {
-    if (!shapes.has(url)) shapes.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(decodeBuf).then(shapeOf).catch(e => { shapes.delete(url); throw e; })); // one that did not come is asked for again
+    if (!shapes.has(url)) shapes.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(b => { copies.set(url, URL.createObjectURL(new Blob([b], { type: "audio/mpeg" }))); return decodeBuf(b); }).then(shapeOf).catch(e => { shapes.delete(url); copies.delete(url); throw e; })); // one that did not come is asked for again
     return shapes.get(url);
   }
   function loadWave() {
@@ -1376,9 +1380,10 @@
     paint();
     if (!audio.paused) raf = requestAnimationFrame(tick);
   }
+  audio.addEventListener("loadedmetadata", () => { if (want !== null && isFinite(audio.duration)) audio.currentTime = want * audio.duration; want = null; }); // before tick reads the place
   ["play", "pause", "seeked", "loadedmetadata"].forEach(ev => audio.addEventListener(ev, tick));
   audio.addEventListener("ended", () => { if (!audio.loop) { setPlay(false); if (view) view.p = 0; } cancelAnimationFrame(raf); paint(); if (cont && !cont.gap) contGap(); else if (view && view.g === "listen" && loaded === curUrl()) gSay(); });
-  audio.addEventListener("error", () => { if (!view || loaded !== curUrl()) return; loaded = ""; setPlay(false); if (view.g) gFail(); else if (view.h) hMute(); }); // forgotten, so that playing it again asks for it again
+  audio.addEventListener("error", () => { if (!view || loaded !== curUrl()) return; contStop(); stopAll(); copies.delete(curUrl()); if (view.g) gFail(); else if (view.h) hMute(); }); // forgotten, so that playing it again asks for it again
 
   /* ---------- continuous listening: each sentence twice, a pause to say it back, then the next ---------- */
   const CONT_TIMES = 2;
@@ -1386,7 +1391,7 @@
   let cont = null; // {n: times played, gap: timer while the learner speaks}
   function contPlay() {
     if (!view) return;
-    stopMine(); ensure(); audio.loop = false; audio.currentTime = 0; audio.play(); setPlay(true);
+    stopMine(); fromStart(); audio.play().catch(() => {}); setPlay(true); // stopped before it began: nothing to report
     awake(true);
   }
   function contGap() {
@@ -1509,7 +1514,7 @@
   function stopMine() { cancelAnimationFrame(mineRaf); if (mineSrc) { const s = mineSrc; mineSrc = null; s.cut = true; try { s.stop(); } catch {} } mineAt = -1; }
   function playSample() { // the sample once from the start, for comparing
     return new Promise(res => {
-      stopMine(); ensure(); audio.loop = false; audio.currentTime = 0;
+      stopMine(); fromStart();
       const ev = ["ended", "pause", "error"], done = () => { ev.forEach(x => audio.removeEventListener(x, done)); audio.loop = looping(); res(audio.ended); };
       ev.forEach(x => audio.addEventListener(x, done));
       audio.play().catch(done); setPlay(true);
@@ -1664,7 +1669,7 @@
     if (el.matches("[data-rate]") && view) {
       const was = file(), playing = loaded && !audio.paused;
       setRate(+el.value);
-      if (file() !== was) { stopAll(); loadWave(); if (playing) { ensure(); seekTo(view.p); audio.play(); setPlay(true); } }
+      if (file() !== was) { stopAll(); loadWave(); if (playing) { ensure(); seekTo(view.p); audio.play().catch(() => {}); setPlay(true); } }
       else { if (loaded) audio.defaultPlaybackRate = audio.playbackRate = pr(); paint(); }
       return;
     }
