@@ -369,10 +369,10 @@
     const li = id => `<li><a class="row" href="#/${on || !left.length ? "first" : "free"}/${id}">${kept ? fsDot(r[id], id === now) : ""}<span class="r-t">${koTr(sent(id))}</span>${id === now ? `<span class="pill">${t_("fs_go")}</span>` : ""}</a>${id === now ? "" : sayBtn(sent(id))}</li>`;
     app.innerHTML = `${subTop("#/", t_("fs"), true)}
       ${!left.length ? `<div class="fs-did">${fsDot(true)}<span><b>${t_("fs_did")}</b><small>${t_("fs_n", { a: n, b: n })}</small></span></div><p class="fs-in">${t_("fs_redo")}</p>`
-        : kept ? `<div class="fs-sum"><span>${t_("fs_n", { a: n, b: FS_ALL.length })}</span>${bar(n, FS_ALL.length)}</div>` : `<p class="fs-in">${t_("fs_intro")}</p>`}
+        : kept ? `<div class="fs-sum"><span>${t_("fs_n", { a: n, b: FS_ALL.length })}</span>${bar(n, FS_ALL.length)}</div>${on ? `<button class="skip" data-fs="leave">${t_("fs_leave")}</button>` : ""}` : `<p class="fs-in">${t_("fs_intro")}</p>`}
       ${FIRST.groups.map((g, k) => `<section class="fs-g"><h2>${k + 1}. ${t_("fs_g" + (k + 1))}${kept ? `<i>${g.s.filter(x => r[x]).length}/${g.s.length}</i>` : ""}</h2><p>${t_("fs_d" + (k + 1))}</p>
         <ul class="rows">${g.s.map(li).join("")}</ul>${g.id === "shop" ? `<p class="fs-pair">${I.say}<span>${rich(t_("fs_pair"))}</span></p>` : ""}</section>`).join("")}
-      ${on ? `<button class="skip" data-fs="leave">${t_("fs_leave")}</button>` : left.length ? `<div class="dock"><div class="acts"><button class="btn" data-fs="start">${t_(n ? "fs_go" : "fs_start")}${I.arrow}</button></div></div>` : ""}`;
+      ${on ? "" : left.length ? `<div class="dock"><div class="acts"><button class="btn" data-fs="start">${t_(n ? "fs_go" : "fs_start")}${I.arrow}</button></div></div>` : ""}`;
   }
   const instead = to => { trail.pop(); location.replace(to); }; // another page in the place of this one: back does not come here again
   const toList = to => { if (trail[trail.length - 2] === to) history.back(); else instead(to); }; // to the list this page belongs to, without a second one behind it
@@ -424,7 +424,7 @@
     renderDetail(); loadTakes(id);
     history.replaceState(history.state, "", `${view.base}/${id}`); trail[trail.length - 1] = location.hash;
     // First steps keeps its own place, so looking at its sentences leaves "continue" in the topics where it was
-    if (view.g) ls.set("lastFirst", id); else if (!view.fs && (sent(id) || {}).cat) ls.set("last", id);
+    if (view.g) ls.set("lastFirst", id); else if (view.cat && (sent(id) || {}).cat) ls.set("last", id); // only a topic's own page moves it: review and saved sentences are looked at from elsewhere
     window.scrollTo(0, 0);
   }
   // long sentences are set smaller, and no word may be wider than the screen
@@ -939,6 +939,7 @@
   let quiz = null;
   const qAudio = new Audio();
   qAudio.addEventListener("ended", () => qPlay(false));
+  qAudio.addEventListener("playing", () => { if (quiz && quiz.got === null) quiz.heard = true; }); // before an answer only the question's own sound plays here
   qAudio.addEventListener("pause", () => qPlay(false));
   qAudio.addEventListener("error", () => { qAudio.pause(); earMute(); }); // a sound that does not come is not playing: the next tap asks for it again
   function qPlay(on) { const b = $(".quiz .play .ic"); if (b) b.innerHTML = on ? I.pause : I.play; }
@@ -948,12 +949,13 @@
     if (quiz.n >= ROUND) return quizEnd();
     quiz.k++; if (quiz.k && quiz.k % quiz.order.length === 0) shuffle(quiz.order);
     quiz.set = quiz.p.sets[quiz.order[quiz.k % quiz.order.length]];
-    quiz.word = quiz.set[Math.floor(Math.random() * quiz.set.length)]; quiz.got = null;
+    quiz.word = quiz.set[Math.floor(Math.random() * quiz.set.length)]; quiz.got = null; quiz.heard = false;
     qDraw(); if (say) quizSay();
   }
   function quizScore() { $(".q-score").textContent = quiz.n ? t_("q_score", { a: quiz.right, b: quiz.n }) : ""; }
   function quizPick(i) {
     if (quiz.got !== null) { quiz.seq = null; qSay(aud(quiz.set[i])); return; } // answered: hear each word to compare
+    if (!quiz.heard) { quizSay(); return; } // not heard yet (the first word waits for a tap, or the sound did not come): the tap plays it, nothing is scored
     const w = quiz.set[i], ok = w === quiz.word; quiz.got = i; quiz.n++; if (ok) quiz.right++; else quiz.miss.push({ si: quiz.order[quiz.k % quiz.order.length], word: quiz.word, chose: w });
     qDraw();
   }
@@ -1033,8 +1035,10 @@
     let d; try { d = JSON.parse(await f.text()); } catch { return; }
     if (!d || d.app !== "han-eum" || !Number.isInteger(d.v) || d.v < 1 || !d.data || typeof d.data !== "object") return;
     const data = checked(d.data); // a file from before form 2 may hold micok: this phone keeps its own
+    if (!Object.keys(data).length) return; // nothing in it that this app keeps: the progress here stays
     askOk(t_("imp_q"), t_("imp"), () => {
-      try { for (const k of Object.keys(mine())) if (!OWN.includes(k)) localStorage.removeItem("hanam." + k); for (const [k, v] of Object.entries(data)) localStorage.setItem("hanam." + k, v); } catch {}
+      const old = mine(), put = o => { for (const k of Object.keys(mine())) if (!OWN.includes(k)) localStorage.removeItem("hanam." + k); for (const [k, v] of Object.entries(o)) if (!OWN.includes(k)) localStorage.setItem("hanam." + k, v); };
+      try { put(data); } catch { try { put(old); } catch {} } // it could not be written (storage full): what was here comes back
       location.replace(location.pathname + location.search);
     });
   }
@@ -1140,7 +1144,7 @@
   function drawFirst() { // in the language picked, with the few words that come with the content
     const W = C.langs || {}; T = { code: first.on, ui: W[first.on] || W.en || {} }; BRAND = T.ui.brand; document.documentElement.lang = T.code;
     document.body.className = "v-first";
-    const failed = first.st === "fail", rows = LANGS.map(l => { const on = l.code === first.on; return langRow(l, on ? "on" : "have", "", `role="radio" aria-checked="${on}"`); }).join("");
+    const failed = first.st === "fail", rows = LANGS.map(l => { const on = l.code === first.on, get = FETCHES && !onPhone(l), kb = `${(W[l.code] || {}).kb} KB`; return langRow(l, on ? "on" : get ? "get" : "have", get ? kb : "", `role="radio" aria-checked="${on}"`); }).join("");
     const go = first.st === "load" ? `<button class="btn" data-lngo aria-disabled="true">${LN.load}${t_("first_load")}</button>` : `<button class="btn" data-lngo>${failed ? I.retry + t_("first_again") : t_("first_go") + I.arrow}</button>`;
     morphKids($(".top"), nodes(`<span class="logo">${logo()}</span>`));
     morphKids(app, nodes(`<section class="lv-page"><h1 class="lv-h" id="lv-h">${t_("first_h")}</h1><div class="box ln-b" role="radiogroup" aria-labelledby="lv-h">${rows}</div>
@@ -1430,8 +1434,8 @@
     }));
     const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
     const os = mode => db().then(d => d.transaction("rec", mode).objectStore("rec"));
-    const all = async () => { try { return await req((await os("readonly")).getAll()); } catch { return memo.slice(); } };
-    const del = async k => { try { await req((await os("readwrite")).delete(k)); } catch { const i = memo.findIndex(r => r.k === k); if (i >= 0) memo.splice(i, 1); } };
+    const all = async () => { try { return [...await req((await os("readonly")).getAll()), ...memo]; } catch { return memo.slice(); } }; // memo: what could not be written (storage full, private mode), kept beside what can be read
+    const del = async k => { const i = memo.findIndex(r => r.k === k); if (i >= 0) { memo.splice(i, 1); return; } try { await req((await os("readwrite")).delete(k)); } catch {} };
     return {
       all,
       async of(sid) { return (await all()).filter(r => r.sid === sid).sort((a, b) => b.t - a.t); },
@@ -1483,7 +1487,8 @@
     let mr; try { mr = new MediaRecorder(stream, { audioBitsPerSecond: 48000 }); } catch { mr = new MediaRecorder(stream); }
     mr.ondataavailable = e => chunks.push(e.data);
     mr.onstop = async () => {
-      stream.getTracks().forEach(t => t.stop()); rec = null;
+      stream.getTracks().forEach(t => t.stop()); const cut = me.cut; rec = null;
+      if (cut) { renderRec(); return; } // the learner left while it ran: half a recording is none
       const blob = new Blob(chunks, { type: mr.mimeType });
       const r = { sid: id, t: Date.now(), type: mr.mimeType, size: blob.size, blob };
       await recs.add({ ...r }); // practised only once judged after comparing
@@ -1494,7 +1499,7 @@
     const clock = () => { if (rec !== me) return; const el = $(".rec-t"); if (el) el.textContent = fmt((Date.now() - me.t0) / 1000); setTimeout(clock, 250); };
     clock();
   }
-  function stopRec() { if (rec && rec.mr.state === "recording") rec.mr.stop(); }
+  function stopRec() { if (rec && rec.mr.state === "recording") { rec.cut = true; rec.mr.stop(); } } // by the page, when the learner moves on; their own stop is in toggleRec
   // my recording plays through Web Audio, from where my voice starts to where it ends; true once it played to its end
   let actx = null, mineSrc = null, mineT0 = 0, mineAt = -1, mineRaf = 0;
   function playMine(t) {
