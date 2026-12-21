@@ -13,7 +13,7 @@
     del(k) { if (!demo) try { localStorage.removeItem("hanam." + k); } catch {} },
   };
   const store = {
-    get(k) { if (demo) return [...(mem[k] || [])]; try { return JSON.parse(ls.get(k)) || []; } catch { return []; } },
+    get(k) { if (demo) return [...(mem[k] || [])]; try { const v = JSON.parse(ls.get(k)); return Array.isArray(v) ? v : []; } catch { return []; } },
     set(k, v) { if (demo) mem[k] = v; else ls.set(k, JSON.stringify(v)); },
     toggle(k, id) { const a = store.get(k); const i = a.indexOf(id); i < 0 ? a.push(id) : a.splice(i, 1); store.set(k, a); return i < 0; },
   };
@@ -54,7 +54,8 @@
     document.head.append(t);
   });
   // a language comes by itself, so its file can be older or newer than the content and this code: English stands in for what it lacks
-  const lacks = L => [["s", SENTS], ["pairs", C.pairs], ["w", C.pairs.flatMap(p => p.sets.flat())], ["groups", C.groups], ["cats", C.cats], ["hg", HG.steps.map(x => ({ id: x.n }))]].some(([k, l]) => l.some(x => !(L[k] || {})[x.id]));
+  const NEWEST = "rv_say"; // of the page's own texts: one that came with the latest of them
+  const lacks = L => !(L.ui || {})[NEWEST] || [["s", SENTS], ["pairs", C.pairs], ["w", C.pairs.flatMap(p => p.sets.flat())], ["groups", C.groups], ["cats", C.cats], ["hg", HG.steps.map(x => ({ id: x.n }))]].some(([k, l]) => l.some(x => !(L[k] || {})[x.id]));
   async function ready(l) { // the language, downloaded first when the app does not have it, and English beside it where it is needed
     if (!langs[l.code] && !onPhone(l)) await fetchLang(l);
     const en = FETCHES && l !== EN ? loadLang(EN).catch(() => {}) : null, L = await loadLang(l);
@@ -122,9 +123,9 @@
     put(id, on) { const l = log.get(), k = day(), a = (l[k] || []).filter(x => x !== id); if (on) a.push(id); if (a.length) l[k] = a; else delete l[k]; ls.set("log", JSON.stringify(l)); },
   };
   const sentOnly = a => (a || []).filter(x => typeof x === "number"); // the daily count is sentences; words of the tricky sounds are not
-  function setDone(id, on) { const a = store.get("done").filter(x => x !== id); if (on) a.push(id); store.set("done", a); log.put(id, on); rev = null; }
+  function setDone(id, on) { const a = store.get("done").filter(x => x !== id); if (on) a.push(id); store.set("done", a); log.put(id, on); }
   const countDone = list => { const d = new Set(store.get("done")); return list.filter(s => d.has(s.id)).length; };
-  function again(id, on) { const l = store.get("again").filter(x => x !== id); if (on) l.push(id); store.set("again", l); rev = null; } // kept for review
+  function again(id, on) { const l = store.get("again").filter(x => x !== id); if (on) l.push(id); store.set("again", l); } // kept for review
   // after comparing, the learner judges: "same" marks it practised, "not yet" keeps it for review, first
   function judge(id, ok) { again(id, !ok); if (ok) markDone(id); }
   // the fifth sentence of the day is the goal: true once a day
@@ -222,18 +223,6 @@
     const last = demo ? (qs.has("new") ? 0 : 5) : +ls.get("last"), cur = TOPICS.find(x => x.id === last), s = cur ? nextUp(cur) : byCat(C.cats[0].id)[0];
     return { s, href: cur ? at(s) : `#/c/${s.cat}`, on: !!cur };
   }
-  // review: five sentences, those judged "not yet" first, then the saved ones not practised today, then those practised longest ago
-  let rev = null;
-  function reviewSet() {
-    if (rev && rev.day === day()) return rev.ids;
-    const l = log.get(), today = new Set(l[day()] || []), lastOn = new Map(), has = id => !!sent(id);
-    for (const k of Object.keys(l).sort()) for (const id of l[k]) lastOn.set(id, k);
-    const again = store.get("again").slice().reverse().filter(has);
-    const fav = store.get("fav").slice().reverse().filter(id => !today.has(id) && !again.includes(id) && has(id));
-    const old = store.get("done").filter(id => typeof id === "number" && has(id) && !today.has(id) && !fav.includes(id) && !again.includes(id)).sort((a, b) => (lastOn.get(a) || "").localeCompare(lastOn.get(b) || ""));
-    rev = { day: day(), ids: [...again, ...fav, ...old].slice(0, 5) };
-    return rev.ids;
-  }
   function home() {
     const go = goOn(), hc = course() === "hangul", fs = course() === "first", l = log.get(), r = hgl();
     // a sentence a day from the everyday groups (the others often need their topic to make sense), short enough for one line;
@@ -247,9 +236,9 @@
     const today = Math.min(sentOnly(log.get()[day()]).length, 999), lit = Math.min(today, GOAL);
     const img = (a, id) => (a.find(x => x.id === id) || {}).img;
     const pic = (href, src, text) => `<a href="${href}"><span>${src ? `<img src="${src}" alt="">` : ""}</span><b>${text}</b></a>`;
-    // quick practice: the quiz goes to the first contrast not finished yet; review, with nothing to review, to today's phrase
+    // quick practice: the quiz goes to the first contrast not finished yet
     const pair = PAIRS.find(p => countDone(wordsOf(p)) < wordsOf(p).length) || PAIRS[0];
-    const quick = [["hangul", STEPS.length ? "#/learn" : "#/hangul", I.hangul], ["listen", `#/am/${pair.id}`, I.quiz], ["sounds", "#/practice/sounds", I.wave], ["review", reviewSet().length ? "#/review" : sHref, I.cards]];
+    const quick = [["hangul", STEPS.length ? "#/learn" : "#/hangul", I.hangul], ["listen", `#/am/${pair.id}`, I.quiz], ["sounds", "#/practice/sounds", I.wave], ["review", "#/review", I.cards]];
     view = s ? { items: [s], base: "", sel: s.id, p: 0, mini: true } : null;
     app.innerHTML = `
       <section class="hero"><img class="h-art" src="${$("link[data-hero]").getAttribute("href")}" alt="">
@@ -379,7 +368,7 @@
   const fsToList = () => toList("#/first");
 
   /* ---------- sentence practice ---------- */
-  let view = null; // {items, base, sel, p, back, title, words: difficult-sound words, mini: the card on the home page, fs: a sentence of First steps, g: its guided page and the state it is in, h: a syllable or word of Learn Hangul, recorded (with g) or read}
+  let view = null; // {items, base, sel, p, back, title, words: difficult-sound words, mini: the card on the home page, rv: in review, rc: in Recall, 1 before the answer and 2 after, fs: a sentence of First steps, g: its guided page and the state it is in, h: a syllable or word of Learn Hangul, recorded (with g) or read}
   const opt = { rate: 1, loop: false, cont: false }; // kept while moving between sentences
   // playback rate: 0.7 and 0.5 have their own files, slowed beforehand (WSOLA, work/.../음성_아라/make_slow_wsola.py), played as they are
   const RATES = [0.5, 0.7, 0.85, 1, 1.25], FILES = { 0.5: "half", 0.7: "slow" };
@@ -424,6 +413,7 @@
     renderDetail(); loadTakes(id);
     history.replaceState(history.state, "", `${view.base}/${id}`); trail[trail.length - 1] = location.hash;
     // First steps keeps its own place, so looking at its sentences leaves "continue" in the topics where it was
+    if (view.rv) { const r = rounds.say; r.at = id; if (!r.seen.includes(id)) r.seen.push(id); }
     if (view.g) ls.set("lastFirst", id); else if (!view.fs && (sent(id) || {}).cat) ls.set("last", id);
     window.scrollTo(0, 0);
   }
@@ -437,10 +427,11 @@
   const newLetters = ([k, text, cards]) => `<details class="nl"><summary>${I.hangul}<b>${t_("fs_nl")}</b><span lang="ko">${esc(k)}</span>${I.down}</summary>
         <div class="nl-c">${cards.map(([c, r]) => `<button data-say="${hgId(c)}"><b lang="ko">${c}</b><small>${esc(r)}</small>${I.speaker}</button>`).join("")}</div><p>${rich(text)}</p></details>`;
   const addedNote = id => `<p class="added" role="status">${I.cards}<span>${t_("fs_added", { s: `<span lang="ko">${esc(sent(id).ko)}</span>` })}</span></p>`;
-  // what stands under the Korean, as chosen in settings: the meaning, the sound spelling when it differs, the readings, and help with them
-  function under(s) {
+  const formal = s => /(니다|니까)[.?!]?$/.test(s.ko) ? `<span class="badge">${t_("formal")}</span>` : "";
+  // what stands under the Korean, as chosen in settings: the meaning (tr: in any case), the sound spelling when it differs, the readings, and help with them
+  function under(s, tr) {
     const help = `<button class="rd-help" data-rules aria-label="${t_("rules_t")}">${I.help}</button>`, rd = show.read && s.read;
-    return `${show.tr && s.tr ? `<div class="tr">${esc(s.tr)}</div>` : ""}${sameSound(s) ? "" : `<div class="sound" lang="ko">${soundMarked(s)}</div>`}
+    return `${(tr || show.tr) && s.tr ? `<div class="tr">${esc(s.tr)}</div>` : ""}${sameSound(s) ? "" : `<div class="sound" lang="ko">${soundMarked(s)}</div>`}
       ${rd ? `<div class="rd">${esc(s.read)}${help}</div>` : ""}${show.rom ? `<div class="rd rom"><i>${esc(s.rom_syl || s.rom)}</i>${rd ? "" : help}</div>` : ""}`;
   }
   function renderDetail() {
@@ -450,7 +441,7 @@
     const why = g && STEPS.length && word("hgw", s.id); // a step of Learn Hangul with the letters this sentence needs, under its reason
     const d = $(".detail"); d.classList.remove("has");
     d.innerHTML = `${h ? "" : `<p class="nth"><span>${t_(view.words ? "word_n" : "sentence_n", { a: i + 1, b: view.items.length })}</span></p>`}${view.added ? addedNote(view.added) : ""}
-      <div class="say-it">${g && s.sit ? `<p class="sit">${esc(s.sit)}</p>` : ""}${/(니다|니까)[.?!]?$/.test(s.ko) && !view.words ? `<span class="badge">${t_("formal")}</span>` : ""}
+      <div class="say-it">${g && s.sit ? `<p class="sit">${esc(s.sit)}</p>` : ""}${view.words ? "" : formal(s)}
       <div class="ko" lang="ko" style="--fs:${koSize(s.ko)}px">${esc(s.ko)}</div>${view.hide ? "" : under(s)}</div>
       ${!act ? "" : g ? `<div class="act">${act}</div>` : `<div class="act ord">${act}<details class="why"><summary><b>${t_("fs_why")}</b>${I.down}</summary><p>${esc(s.tip)}</p></details></div>`}${g && s.nl ? newLetters(s.nl) : ""}
       <div class="sounds"><div class="snd"><div class="snd-h" hidden><b>${t_("original")}</b><span class="r2"></span></div>${player()}</div>
@@ -482,7 +473,7 @@
   }
   const watch = () => { ro.disconnect(); document.querySelectorAll(".detail .wave").forEach(w => ro.observe(w)); };
   function renderRec() { // everything that changes once there is a recording: the rows, the options, the buttons
-    if (!view || view.mini || view.h && !view.g) return;
+    if (!view || view.mini || view.rc || view.h && !view.g) return;
     const g = view.g, has = !!onTake(), on = !!rec && rec.id === view.sel, i = view.items.findIndex(s => s.id === view.sel), done = store.get("done").includes(view.sel);
     const d = $(".detail"), tip = $(".tip"); if (tip && !g && d.classList.contains("has") !== has) tip.open = !has; // folded once there is something to compare
     d.classList.toggle("has", has);
@@ -496,7 +487,7 @@
     $(".dock").innerHTML = `<div class="acts">${on ? `<button class="btn rec-on" data-act="rec">${I.stop}${t_("stop")}<span class="rec-t">0:00</span></button>`
         : has ? `<button class="btn line" data-act="rec">${I.mic}${t_("record_again")}</button><button class="btn" data-act="compare">${I.cmp}${t_("compare")}</button>`
         : `<button class="btn" data-act="rec">${I.mic}${t_("record")}</button>`}</div>${judgeBox(has && !on)}${has && !on ? askLink("ask_rec") : ""}${topicDone(i)}
-      <div class="d-nav"><button data-act="prev"${i ? "" : " disabled"}>${I.back}${t_("prev")}</button><button class="done${done ? " on" : ""}" data-act="done" role="checkbox" aria-checked="${done}"><i>${I.check}</i>${t_("practiced")}</button><button data-act="next"${i < view.items.length - 1 ? "" : " disabled"}>${t_("next")}${I.fwd}</button></div>`;
+      <div class="d-nav"><button data-act="prev"${i ? "" : " disabled"}>${I.back}${t_("prev")}</button><button class="done${done ? " on" : ""}" data-act="done" role="checkbox" aria-checked="${done}"><i>${I.check}</i>${t_("practiced")}</button><button data-act="next"${i < view.items.length - 1 || view.rv ? "" : " disabled"}>${t_("next")}${I.fwd}</button></div>`;
   }
   // after comparing: did it sound the same? asked about the red letters when the sentence has some and they are on screen (hidden hints hide them)
   function judgeBox(can) {
@@ -515,7 +506,7 @@
   /* ---------- First steps, guided: listen, say it, record, compare, then the question about the one thing to do ---------- */
   const SAY_MIN = 2500; // ms: even one syllable gets this long to be said back
   const G_STEP = { listen: 0, say: 1, rec: 2, cmp: 3, comparing: 3, judge: 4, done: 4 }; // the states, and how many of the four steps are ticked in each; while recording, two
-  const onTake = () => !view || view.g && G_STEP[view.g] < 3 ? null : take(); // my recording when its row is on screen: a guided page starts without it, even when there are earlier ones
+  const onTake = () => !view || view.rc || view.g && G_STEP[view.g] < 3 ? null : take(); // my recording when its row is on screen: a guided page starts without it, even when there are earlier ones
   let mic = null, micLeft = false; // the microphone was refused: "no", or "off" when only the phone's settings can allow it; and whether the page was left since
   const stepLine = (names, n) => names.map((k, j) => `<li${j < n ? ' class="ok"' : j === n ? ' class="on" aria-current="step"' : ""}><i>${j < n ? I.check : j + 1}</i>${t_(k)}</li>`).join(""); // n: how many are done, the next one is on
   function renderG(has, on) { // the steps, the one thing to press now, and what steps aside for it
@@ -621,12 +612,78 @@
     sheet(t_("goal_done"), `${plums5()}
       <ul class="rows">${list.map(s => `<li><span class="row"><span class="r-t">${koTr(s)}</span></span>${sayBtn(s)}</li>`).join("")}</ul>
       ${remAsk()}
-      <div class="gd-b"><button class="btn line" data-gd="home">${t_("enough")}</button><button class="btn" data-gd="${id}">${t_("more5")}</button></div>`);
+      <div class="gd-b"><button class="btn line" data-gd="home">${t_("enough")}</button><button class="btn" data-gd="${here().startsWith("#/review") ? "review" : id}">${t_("more5")}</button></div>`);
   }
   function openList() {
     const r = fsRec(), done = new Set(view.g ? FS_ALL.filter(id => r[id]) : store.get("done"));
     sheet(t_(view.words ? "list_w" : "list"), `<ul class="rows">${view.items.map(s => `<li><button class="row${s.id === view.sel ? " on" : ""}" data-pick="${s.id}"><span class="r-t"><span class="ko" lang="ko">${esc(s.ko)}</span><span class="tr">${esc(s.tr)}</span></span>${done.has(s.id) ? `<span class="ck">${I.check}</span>` : ""}</button><button class="ib say" data-say="${aud(s)}" aria-label="${t_("play")}">${I.speaker}</button></li>`).join("")}</ul>`);
     const on = $(".sheet .row.on"); if (on) on.scrollIntoView({ block: "center" });
+  }
+
+  /* ---------- review: two tabs, how a sentence is said and whether it comes to mind. A round goes through up to five, set when it begins ---------- */
+  const RV_N = 5;
+  let rounds = {}; // while the learner stays in review: tab, and for each of the two ("say", "recall") {ids, at: the one on screen, over: gone through, seen, hide}
+  // in ranks, each sentence once. "say": those judged "not yet", the latest first, then the saved ones not practised today, then those practised longest ago.
+  // "recall": first those that did not come to mind, then the same, at the end what was practised today; within a rank the ones just seen in the other tab come last
+  function reviewSet(tab) {
+    const l = log.get(), today = new Set(l[day()]), lastOn = new Map(), rec = tab === "recall", seen = rec && rounds.say ? rounds.say.seen : [], got = new Set();
+    for (const k of Object.keys(l).sort()) for (const id of l[k]) lastOn.set(id, k);
+    const rank = a => { a = a.filter(id => sent(id) && !got.has(id)); a.forEach(id => got.add(id)); return [...a.filter(id => !seen.includes(id)), ...a.filter(id => seen.includes(id))]; };
+    const late = k => store.get(k).reverse(), before = id => !today.has(id);
+    return [...rec ? rank(late("recall")) : [], ...rank(late("again")), ...rank(late("fav").filter(before)),
+      ...rank(store.get("done").filter(before).sort((a, b) => (lastOn.get(a) || "").localeCompare(lastOn.get(b) || ""))), ...rec ? rank([...today]) : []].slice(0, RV_N);
+  }
+  const rvTabs = tab => tabs([["#/review/say", t_("rv_say"), tab === "say"], ["#/review/recall", t_("rv_rec"), tab === "recall"]]);
+  function review(b) { // b: a tab, or a sentence of the first one; without it the tab used last
+    const tab = b === "recall" || !b && ls.get("rtab") === "recall" ? "recall" : "say", r = rounds[tab] = rounds[tab] || { ids: reviewSet(tab), seen: [] };
+    rounds.tab = tab; ls.set("rtab", tab); if (!r.at) r.at = r.ids.includes(+b) ? +b : r.ids[0];
+    if (r.over || !r.ids.length) rvPage(tab, r.over);
+    else if (tab === "recall") recall(r);
+    else study({ title: t_("q_review"), items: r.ids.map(sent), base: "#/review", back: "#/", sel: r.at, hide: r.hide ?? true, inOrder: true, rv: true, top: rvTabs(tab) });
+  }
+  function rvPage(tab, over) { // nothing to go through yet, or all of it done
+    const rec = tab === "recall", c = course(), on = goOn(), text = k => `<p>${t_(k, { b: `<b>${t_(rec ? "rc_not" : "j_not")}</b>` })}</p>`;
+    app.innerHTML = `${subTop("#/", t_("q_review"), true)}${rvTabs(tab)}<section class="rv-p">${over
+      ? `${I.check}<h2>${t_("rv_end")}</h2>${store.get(rec ? "recall" : "again").some(sent) ? text("rv_end2") : ""}<div class="hr-e"><a class="btn line" href="#/" data-back>${t_("rv_home")}</a><button class="btn" data-rv="more">${t_("rv_more")}</button></div>`
+      : `${rec ? I.say : I.cards}<h2>${t_(rec ? "rc_none" : "rv_none")}</h2>${text(rec ? "rc_none2" : "rv_none2")}<a class="btn" href="${on.href}">${t_(!on.on ? "start" : c === "hangul" ? "rv_lh" : c === "first" ? "rv_fs" : "continue")}${I.arrow}</a>`}</section>`;
+  }
+  const rvDraw = () => { hush(); draw(here()); hTop(); };
+  function rvOver() { rounds[rounds.tab].over = true; rvDraw(); }
+  function rvMore() { // another round: what there is now, or the same sentences when nothing is left
+    const r = rounds[rounds.tab], ids = reviewSet(rounds.tab); if (ids.length) r.ids = ids;
+    Object.assign(r, { at: r.ids[0], over: false }); rvDraw();
+  }
+  function rvOn() { // from the sheet of the day's goal: the next sentence, which Recall shows already, or another round when this one is over
+    if (view && view.rc) return;
+    const n = view && view.items[view.items.findIndex(s => s.id === view.sel) + 1]; if (n) select(n.id); else rvMore();
+  }
+  function recall(r) { // the meaning alone, to say in Korean; then the answer with its sound, and whether it had come to mind
+    if (relang) view = relang.view; else { view = { items: r.ids.map(sent), base: "", sel: r.at, p: 0, rc: 1 }; takes = []; picked = null; }
+    app.innerHTML = `<div class="s-top st"><a class="ib" href="#/" data-back="1" aria-label="${t_("back")}">${I.back}</a><h1>${t_("q_review")}</h1><button class="ib mark" data-act="fav" aria-label="${t_("save")}">${I.mark}</button></div>${rvTabs("recall")}
+      <section class="detail" aria-live="polite"></section><div class="dock"></div>`;
+    rcDraw();
+  }
+  function rcDraw() {
+    const s = view.items.find(x => x.id === view.sel), open = view.rc > 1, on = store.get("fav").includes(s.id), mk = $(".s-top .mark"), dock = $(".dock"), held = dock.contains(document.activeElement);
+    mk.classList.toggle("on", on); mk.setAttribute("aria-pressed", on);
+    $(".detail").innerHTML = `<p class="nth"><span>${t_("sentence_n", { a: view.items.indexOf(s) + 1, b: view.items.length })}</span></p>
+      <div class="say-it${open ? "" : " ask"}">${s.sit ? `<p class="sit">${esc(s.sit)}</p>` : ""}${formal(s)}
+      ${open ? `<div class="ko" lang="ko" style="--fs:${koSize(s.ko)}px">${esc(s.ko)}</div>${under(s, true)}` : `<div class="tr">${esc(s.tr)}</div><p class="rc-say">${I.say}<span>${t_("rc_say")}</span></p>`}</div>
+      ${open ? `<div class="sounds" aria-live="off"><div class="snd">${player()}</div></div><div class="note a-err" role="alert" hidden>${I.alert}<span><b>${t_("fs_aud_err")}</b></span></div>` : ""}`;
+    dock.innerHTML = open ? `<div class="judge" tabindex="-1"><p>${t_("rc_q")}</p><div><button class="btn line" data-rv="not">${t_("rc_not")}</button><button class="btn" data-rv="yes">${t_("rc_yes")}</button></div></div>`
+      : `<div class="acts"><button class="btn" data-rv="show">${I.eye}${t_("rc_show")}</button></div><button class="skip" data-rv="skip">${t_("fs_skip")}</button>`;
+    if (open) { loadWave(); watch(); }
+    if (held) $(open ? ".judge" : ".btn", dock).focus({ preventScroll: true });
+  }
+  function rcAct(k) { // "I could say it" counts for the day like any practice and leaves the pronunciation list as it is; skipping leaves no trace
+    if (Date.now() - view.t < 350) return; // the second tap of a double one: other buttons stand there now, and nothing leads back
+    const r = rounds.recall, id = view.sel, next = r.ids[r.ids.indexOf(id) + 1]; let goal = false;
+    stopAll(); view.t = Date.now();
+    if (k === "show") { view.rc = 2; rcDraw(); return; }
+    if (k !== "skip") { const l = store.get("recall").filter(x => x !== id); store.set("recall", k === "not" ? [...l, id] : l); }
+    if (k === "yes") { log.put(id, true); goal = goalNow(id); }
+    if (next) { r.at = next; Object.assign(view, { sel: next, p: 0, rc: 1 }); rcDraw(); window.scrollTo(0, 0); } else rvOver();
+    if (goal) goalSheet(id);
   }
 
   /* ---------- how much Hangul a learner reads: asked at the first start, changed in settings. It only says where to begin ---------- */
@@ -1009,7 +1066,7 @@
   const pairOf = id => PAIRS.find(p => p.id === id), one = (...a) => v => a.includes(v) ? v : null;
   const KEEP = {
     lang: v => LANGS.some(l => l.code === v) ? v : null,
-    done: idList(isItem), fav: idList(isSent), again: idList(isSent),
+    done: idList(isItem), fav: idList(isSent), again: idList(isSent), recall: idList(isSent), rtab: one("say", "recall"),
     log: byKey(isDay, (k, a) => [...new Set(a.filter(isItem))]),
     last: v => (sent(+v) || {}).cat ? String(+v) : null,
     level: one(...LEVELS), course: one("hangul", "first"), lastFirst: v => FS_ALL.includes(+v) ? String(+v) : null,
@@ -1072,7 +1129,7 @@
       [I.wave, "g2", [["ghost", I.wave, t_("q_sounds"), t_("g2a", { x: ko(PAIRS[0].title) })], ["round", I.play, t_("listen_choose"), t_("g2b", { n: ROUND })], ["green", I.check, t_("g2c_t"), t_("g2c")], ["", I.mic, t_("listen_repeat"), t_("g2d")]],
         null, "#/practice/sounds", open("q_sounds")],
       [I.hangul, "g3", [STEPS.length && ["ghost", I.cap, t_("lh"), t_("g3l")], ["ghost", `<b lang="ko">ㄱ</b>`, t_("g3a_t"), t_("g3a", { x: ko("ㅏ") })], ["ghost", "<small>g/k</small>", t_("g3b_t"), t_("g3b")]], null, STEPS.length ? "#/learn" : "#/hangul", open(STEPS.length ? "lh" : "hangul_t")],
-      [I.cards, "q_review", [["ghost", I.cards, t_("q_review"), t_("g4a", { n: 5, b: t_("j_not") })], ["ghost", I.eyeOff, t_("g4b_t"), t_("g4b")]], null, reviewSet().length ? "#/review" : go, open("q_review")],
+      [I.cards, "q_review", [["ghost", I.cards, t_("rv_say"), t_("g4a", { n: RV_N, b: t_("j_not") })], ["ghost", I.eyeOff, t_("g4b_t"), t_("g4b")], ["ghost", I.say, t_("rv_rec"), t_("g4c")]], null, "#/review", open("q_review")],
       [I.mark, "g5", [["ghost", I.mark, t_("save"), t_("g5a")], ["ghost", I.list, t_("nav_saved"), t_("g5b", { a: t_("saved_sentences"), b: t_("saved_recordings") })], ["ghost", I.mic, t_("s_recordings"), t_("g5c", { mb: mb(REC_BYTES) })]], null, "#/saved", open("nav_saved")],
       [I.chart, "g6", [["ghost", I.check, t_("goal"), t_("g6a", { n: GOAL, h: t_("nav_home") })], ["ghost", I.chart, t_("nav_learning"), t_("g6b")], NATIVE && ["ghost", I.bell, t_("s_remind"), t_("g6c", { s: t_("settings") })]], null, "#/learning", open("nav_learning")],
       [I.chat, "ask", [["ghost", I.chat, t_("ask_start"), t_("g7a", { apps: feedback().map(x => esc(x.app)).join(" · ") })], ["ghost", I.share, t_("share"), t_("g7b")], ["ghost", I.clock, t_("g7c_t"), t_("g7c")]], null, "#/ask", open("ask")],
@@ -1215,13 +1272,13 @@
   let entered = false; // a page was shown since the app was opened
   function draw(h) { // the page for this address
     const [, a, b, c, d] = h.slice(1).split("/"), lv = !a && fresh(), favs = a === "fav" ? store.get("fav").slice().reverse().map(sent).filter(Boolean) : [];
-    view = null; let nav = "home", bare = true;
+    view = null; let nav = "home", bare = true; if (a !== "review") rounds = {};
     if (a === "first" && FS_ALL.includes(+b) && fresh()) follow("first"); // someone new who comes by a link begins what they open
     if (lv) { bare = false; levels(); } // someone new: how much Hangul they read, before home
     else if (a === "c" && C.cats.some(x => x.id === b)) { const k = C.cats.find(x => x.id === b); study({ title: esc(k.tr), items: byCat(b), base: `#/c/${b}`, back: `#/g/${k.group}`, sel: +c, cat: b }); }
     else if ((a === "first" || a === "free") && FS_ALL.includes(+b)) study({ title: t_("fs"), items: FS_ALL.map(sent), base: `#/${a}`, back: "#/first", sel: +b, fs: true, g: a === "first" ? "listen" : null }); // guided, or the ordinary page over the same twelve
     else if ((a === "first" || a === "free") && FS_ALL.length) fsList();
-    else if (a === "review" && reviewSet().length) study({ title: t_("q_review"), items: reviewSet().map(sent), base: "#/review", back: "#/", sel: +b, hide: true, inOrder: true });
+    else if (a === "review") review(b);
     else if (a === "learn" && STEPS.length) { if (b === "end" && !hLeft().length) hEnd(); else if (STEPS.some(x => x.n === +b)) hStep(+b, c, +d || 0); else hList(); }
     else if (a === "check" && STEPS.length) check();
     else if (a === "hangul") hangul();
@@ -1295,9 +1352,9 @@
   let want = null; // a place asked for while the file is on its way
   function stopAll() { audio.pause(); loaded = ""; setPlay(false); }
   function ensure() { const u = curUrl(); if (loaded !== u) { audio.src = copies.get(u) || u; loaded = u; want = null; } audio.defaultPlaybackRate = audio.playbackRate = pr(); audio.loop = looping(); }
-  const looping = () => opt.loop && !(view && (view.mini || view.g || view.h)); // the repeat button is on the ordinary page only
+  const looping = () => opt.loop && !(view && (view.mini || view.rc || view.g || view.h)); // the repeat button is on the ordinary page only
   function hear() { // the original, on from where it was stopped or from its start
-    stopMine(); if (view.added) { view.added = null; $(".detail .added").remove(); }
+    stopMine(); if (view.added) { view.added = null; $(".detail .added").remove(); } if (view.rc) $(".a-err").hidden = true;
     const p = view.p; if (loaded !== curUrl()) { ensure(); if (p > 0 && p < 1) seekTo(p); } else ensure();
     audio.play().catch(() => setPlay(false)); setPlay(true);
   }
@@ -1383,7 +1440,7 @@
   audio.addEventListener("loadedmetadata", () => { if (want !== null && isFinite(audio.duration)) audio.currentTime = want * audio.duration; want = null; }); // before tick reads the place
   ["play", "pause", "seeked", "loadedmetadata"].forEach(ev => audio.addEventListener(ev, tick));
   audio.addEventListener("ended", () => { if (!audio.loop) { setPlay(false); if (view) view.p = 0; } cancelAnimationFrame(raf); paint(); if (cont && !cont.gap) contGap(); else if (view && view.g === "listen" && loaded === curUrl()) gSay(); });
-  audio.addEventListener("error", () => { if (!view || loaded !== curUrl()) return; contStop(); stopAll(); copies.delete(curUrl()); if (view.g) gFail(); else if (view.h) hMute(); }); // forgotten, so that playing it again asks for it again
+  audio.addEventListener("error", () => { if (!view || loaded !== curUrl()) return; contStop(); stopAll(); copies.delete(curUrl()); if (view.g) gFail(); else if (view.h) hMute(); else if (view.rc) $(".a-err").hidden = false; }); // forgotten, so that playing it again asks for it again
 
   /* ---------- continuous listening: each sentence twice, a pause to say it back, then the next ---------- */
   const CONT_TIMES = 2;
@@ -1590,7 +1647,7 @@
     const gd = on("[data-gd]"); if (gd) {
       const v = gd.dataset.gd;
       closeSheet(() => { // on in the sentence's topic; among First steps, where learning goes on
-        if (v === "home") { location.hash = "#/"; return; } const cur = sent(+v), n = cur.cat && !(view && view.fs) && nextUp(cur);
+        if (v === "home") { location.hash = "#/"; return; } if (v === "review") { rvOn(); return; } const cur = sent(+v), n = cur.cat && !(view && view.fs) && nextUp(cur);
         if (n && view && view.items.includes(n)) select(n.id); else location.hash = n ? at(n) : goOn().href;
       });
       return;
@@ -1606,6 +1663,7 @@
     if (on("[data-lvset]")) return openLevels();
     const ll = on("[data-lvl]"); if (ll) { closeSheet(() => levelSet(ll.dataset.lvl)); return; }
     const ck = on("[data-ck]"); if (ck) return checkGo(ck.dataset.ck);
+    const rv = on("[data-rv]"); if (rv) { if (rv.dataset.rv === "more") rvMore(); else rcAct(rv.dataset.rv); return; }
     const eb = on("[data-e]"); if (eb && ear) return earAct(eb.dataset.e);
     const hb = on("[data-h]"); if (hb) return hAct(hb.dataset.h);
     if (on("[data-shareapp]")) { shareApp(); return; }
@@ -1636,20 +1694,20 @@
       case "play":
         if (cont) { contStop(); audio.pause(); setPlay(false); break; }
         if (loaded === curUrl() && !audio.paused) { audio.pause(); setPlay(false); }
-        else if (opt.cont && !view.mini && !view.g && !view.h) { cont = { n: 1, gap: null }; contPlay(); }
+        else if (opt.cont && !view.mini && !view.rc && !view.g && !view.h) { cont = { n: 1, gap: null }; contPlay(); }
         else { sayAudio.pause(); hear(); }
         break;
       case "hide": // in review only for this visit; elsewhere kept for the next sentences
-        view.hide = !view.hide; if (view.base !== "#/review") opt.hide = view.hide;
+        view.hide = !view.hide; if (view.rv) rounds.say.hide = view.hide; else opt.hide = view.hide;
         t.setAttribute("aria-pressed", view.hide); t.innerHTML = view.hide ? I.eyeOff : I.eye; renderDetail(); prepTake(); break;
       case "deltake": { const tk = take(); if (tk) askOk(t_("del_take_q"), t_("delete"), async () => { stopMine(); await recs.del(tk.k); if (view && view.sel === id) { if (view.g) { stopAll(); gTo("cmp"); } else view.judge = null; loadTakes(id); } }); break; }
       case "loop": opt.loop = !opt.loop; if (opt.loop && opt.cont) { opt.cont = false; contStop(); } audio.loop = opt.loop; modes(); break;
       case "cont": opt.cont = !opt.cont; if (opt.cont) { opt.loop = false; audio.loop = false; } else contStop(); modes(); break;
-      case "fav": { const v = store.toggle("fav", id); rev = null; t.classList.toggle("on", v); t.setAttribute("aria-pressed", v); break; }
+      case "fav": { const v = store.toggle("fav", id); t.classList.toggle("on", v); t.setAttribute("aria-pressed", v); break; }
       case "done": if (store.get("done").includes(id)) setDone(id, false); else markDone(id); renderRec(); break;
       case "j0": case "j1": view.judge = null; judge(id, t.dataset.act === "j1"); renderRec(); break;
       case "prev": if (i > 0) select(view.items[i - 1].id); break;
-      case "next": if (i < view.items.length - 1) select(view.items[i + 1].id); break;
+      case "next": if (i < view.items.length - 1) select(view.items[i + 1].id); else if (view.rv) rvOver(); break;
       case "rec": // before the very first recording, what it is for, ahead of the phone's microphone question
         // marked seen once the microphone is allowed (toggleRec)
         if (!rec && !demo && !ls.get("micok")) { askOk(t_("mic_why"), t_("mic_ok"), toggleRec); break; }

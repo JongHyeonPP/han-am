@@ -315,6 +315,22 @@ main{flex:1;display:flex;flex-direction:column;padding:0 var(--pad) 24px}
 .done i svg{width:20px;height:20px;stroke-width:2.2}
 .done.on i{border-color:var(--accent);background:var(--accent);color:#FFF9F0}
 
+/* review: two tabs. In Recall the meaning stands alone until the answer is shown */
+.v-review .tabs{margin-top:4px}
+.v-review.v-study .sc-plum{top:122px}
+.v-review.v-study .sc-ridge{top:170px}
+.v-review:not(.v-study) .scene{display:none}
+.ask .tr{margin-top:2px;font-size:27px}
+.rc-say{margin-top:18px;font-size:15.5px;line-height:1.45;color:var(--soft);text-wrap:balance}
+.rc-say svg{display:inline-block;width:20px;height:20px;margin-right:6px;vertical-align:-4px}
+.rv-p{flex:1;display:flex;flex-direction:column;align-items:center;padding:56px 12px 24px;text-align:center}
+.rv-p>svg{width:44px;height:44px;color:#C9A878;stroke-width:1.3}
+.rv-p h2{margin-top:12px;font-size:21px}
+.rv-p p{max-width:20em;margin-top:6px;font-size:15.5px;line-height:1.5;color:var(--soft);text-wrap:balance}
+.rv-p p b{white-space:nowrap}
+.rv-p>.btn{width:auto;margin-top:22px;padding:8px 22px}
+.rv-p .hr-e{align-self:stretch;margin-top:22px}
+
 /* listen and choose */
 .quiz{padding:18px 0 28px;text-align:center}
 .q-gl{font:600 32px/1.3 var(--ko);color:var(--accent)}
