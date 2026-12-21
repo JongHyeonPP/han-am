@@ -18,23 +18,45 @@
   };
 
   /* ---------- language: the chosen one, else the phone's, else English ---------- */
+  const C = window.CONTENT; // C.langs: for each language the size of its file and the words of the first screen, which comes before that file
   const LANGS = [...document.querySelectorAll("link[data-lang]")].map(l => ({ code: l.dataset.lang, name: l.title, src: l.getAttribute("href") }));
+  const EN = LANGS.find(l => l.code === "en");
+  const here = () => location.hash.length > 1 ? location.hash : "#/"; // the page's address, home when there is none
   const pickLang = () => {
     for (const w of [qs.get("lang"), ls.get("lang"), ...(navigator.languages || [navigator.language || "en"])]) {
       const f = w && LANGS.find(l => l.code === w || l.code === w.split("-")[0]); if (f) return f;
     }
-    return LANGS.find(l => l.code === "en");
+    return EN;
   };
   // learners from before there was a choice of language used the Vietnamese edition: they keep it
   if (!ls.get("lang") && (ls.get("done") || ls.get("fav"))) ls.set("lang", "vi");
   const lang = pickLang();
-  if (!ls.get("lang") && !qs.get("lang")) ls.set("lang", lang.code); // from now on a practice record no longer means "from before"
-  // a language file sets window.LANG; each is fetched once, so switching back and forth stays in the page
+  // a new person chooses the language before anything else; a link that names one, or leads straight to a page, takes that one or the phone's
+  const asks = !demo && !!C.langs && !ls.get("lang") && !qs.get("lang") && here() === "#/";
+  if (!asks && !ls.get("lang")) ls.set("lang", lang.code); // from now on a practice record no longer means "from before"
+  // the app from 1.6 on carries English only and downloads another language when asked to (langs, getLang); on the web and in older apps all are at hand
+  const FETCHES = !!(NATIVE && NATIVE.getLang);
+  const onPhone = l => { if (!FETCHES) return true; try { return JSON.parse(NATIVE.langs()).includes(l.code); } catch { return l === EN; } };
+  const asked = {}; // code -> what waits for the app's answer (hanamNative)
+  const fetchLang = l => new Promise((res, rej) => { asked[l.code] = ok => { delete asked[l.code]; ok ? res() : rej(new Error("not downloaded: " + l.code)); }; NATIVE.getLang(l.code); });
+  // a language file sets window.LANG; each is loaded once, so switching back and forth stays in the page
   const langs = {};
-  const loadLang = l => langs[l.code] ? Promise.resolve(langs[l.code]) : new Promise((res, rej) => { const t = document.createElement("script"); t.src = l.src; t.onload = () => res(langs[l.code] = window.LANG); t.onerror = rej; document.head.append(t); });
-  const C = window.CONTENT;
-  let T = await loadLang(lang), BRAND;
-  const t_ = (k, v = {}) => (T.ui[k] || k).replace(/\{(\w+)\}/g, (m, n) => n in v ? v[n] : n === "brand" ? BRAND : m);
+  const loadLang = l => langs[l.code] ? Promise.resolve(langs[l.code]) : new Promise((res, rej) => {
+    const t = document.createElement("script"); t.src = l.src; t.onerror = () => { t.remove(); rej(new Error("not loaded: " + l.code)); };
+    t.onload = () => { const L = window.LANG; L && L.code === l.code ? res(langs[l.code] = L) : t.onerror(); }; // anything else that came in its place is no language
+    document.head.append(t);
+  });
+  // a language comes by itself, so its file can be older or newer than the content and this code: English stands in for what it lacks
+  const lacks = L => [["s", C.sentences], ["pairs", C.pairs], ["w", C.pairs.flatMap(p => p.sets.flat())], ["groups", C.groups], ["cats", C.cats]].some(([k, l]) => l.some(x => !(L[k] || {})[x.id]));
+  async function ready(l) { // the language, downloaded first when the app does not have it, and English beside it where it is needed
+    if (!langs[l.code] && !onPhone(l)) await fetchLang(l);
+    const en = FETCHES && l !== EN ? loadLang(EN).catch(() => {}) : null, L = await loadLang(l);
+    if (l !== EN) await (en || (lacks(L) && loadLang(EN).catch(() => {})));
+    return L;
+  }
+  let T, BRAND; // the language in use, and the app's name in it
+  const word = (part, id) => (T[part] || {})[id] || ((langs.en || {})[part] || {})[id];
+  const t_ = (k, v = {}) => (word("ui", k) || k).replace(/\{(\w+)\}/g, (m, n) => n in v ? v[n] : n === "brand" ? BRAND : m);
   // what is shown with a sentence; the native reading exists only where it was checked by hand
   const show = {};
   function useLang(L) { // everything in the learner's language: the page's strings, and the translations on the Korean content
@@ -42,13 +64,12 @@
     document.documentElement.lang = T.code;
     document.title = `${BRAND} · ${t_("doc_title")}`;
     // sit: the situation a sentence is said in; act: the one thing to do when saying it (only some sentences have them)
-    for (const x of C.sentences) { const [tr, tip, read] = T.s[x.id]; x.tr = tr; x.tip = tip; x.read = read || ""; x.sit = (T.sit || {})[x.id] || ""; x.act = (T.act || {})[x.id] || ""; }
-    for (const p of C.pairs) { [p.tr, p.tip] = T.pairs[p.id]; for (const w of p.sets.flat()) { const [tr, , read] = T.w[w.id]; w.tr = tr; w.read = read || ""; } }
-    for (const g of C.groups) g.tr = T.groups[g.id];
-    for (const c of C.cats) c.tr = T.cats[c.id];
+    for (const x of C.sentences) { const [tr = "", tip = "", read = ""] = word("s", x.id) || []; x.tr = tr; x.tip = tip; x.read = read; x.sit = word("sit", x.id) || ""; x.act = word("act", x.id) || ""; }
+    for (const p of C.pairs) { [p.tr = p.ko, p.tip = ""] = word("pairs", p.id) || []; for (const w of p.sets.flat()) { const [tr = "", , read = ""] = word("w", w.id) || []; w.tr = tr; w.read = read; } }
+    for (const g of C.groups) g.tr = word("groups", g.id) || g.ko;
+    for (const c of C.cats) c.tr = word("cats", c.id) || c.ko;
     Object.assign(show, { tr: ls.get("show.tr") !== "0", rom: ls.get("show.rom") ? ls.get("show.rom") === "1" : !T.read, read: T.read && ls.get("show.read") !== "0" });
   }
-  useLang(T);
 
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const byCat = id => C.sentences.filter(s => s.cat === id);
@@ -158,6 +179,8 @@
     cap: svg(`<path d="M12 5L2 9.800l10 4.7 10-4.700zM6 12v4.500c3.5 2.7 8.5 2.7 12 0V12M22 9.800v6"/>`),
     work: svg(`<rect x="3" y="7.5" width="18" height="12.5" rx="2"/><path d="M8.5 7.500V4.500h7v3M3 13h18M11 12v2.200h2V12"/>`),
     check: svg(`<path d="M6.5 12.500l3.8 3.8 7.5-8.3"/>`),
+    alert: svg(`<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><circle class="dot" cx="12" cy="16.3" r=".6"/>`),
+    retry: svg(`<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5V9H15"/>`),
     hangul: svg(`<text x="12" y="18.2" text-anchor="middle" font-size="17" font-weight="600" fill="currentColor" stroke="none">가</text>`),
     ring: `<svg class="ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28"/></svg>`,
   };
@@ -616,10 +639,11 @@
       return;
     }
     if (page === "guide") { guide(); return; }
+    if (page === "language") { sub(t_("s_app_lang"), `<div class="box ln-b" aria-live="polite">${langRows()}</div>`); return; }
     if (page === "privacy") { sub(t_("s_privacy"), `<p>${t_("priv_1")}</p><p>${t_("priv_2")}</p>`); return; }
     if (page === "credits") { sub(t_("s_credits"), ["cred_voice", "cred_art", "cred_font"].map(k => `<p>${t_(k)}</p>`).join("")); return; }
     app.innerHTML = `${subTop("#/", t_("settings"))}<div class="set">
-      <h2>${t_("s_lang_display")}</h2><div class="box"><button data-langs>${I.globe}<b>${t_("s_app_lang")}</b><em>${T.name}</em>${I.fwd}</button>
+      <h2>${t_("s_lang_display")}</h2><div class="box"><a href="#/settings/language">${I.globe}<b>${t_("s_app_lang")}</b><em>${T.name}</em>${I.fwd}</a>
         ${tog("tr", show.tr, I.trans, t_("s_show_tr"))}${T.read ? tog("read", show.read, I.speaker, t_("s_show_read")) : ""}${tog("rom", show.rom, I.aa, t_("s_show_rom"))}</div>
       <h2>${t_("s_practice")}</h2><div class="box"><div class="it">${I.speaker}<b>${t_("s_audio")}</b>${rateSel("data-srate")}</div>
         ${NATIVE ? `${tog("remind", set.remind, I.bell, t_("s_remind"))}<div class="it sub"${set.remind ? "" : " hidden"}><b>${t_("s_remind_time")}</b><input type="time" data-set="time" value="${esc(set.time || "20:00")}" hidden><button type="button" class="dd-b" data-time aria-haspopup="dialog" aria-label="${t_("s_remind_time")}"><span>${esc(set.time || "20:00")}</span>${I.down}</button></div>` : ""}</div>
@@ -632,10 +656,50 @@
     useText();
   }
 
+  /* ---------- languages: the list in settings, and the first screen ---------- */
+  // on the right of a language, without words so that it reads in any language: the one in use, one on this phone, one to download, one on its way, one that did not arrive
+  const LN = { on: `<i class="ln-o on">${I.check}</i>`, have: `<i class="ln-o"></i>`, get: `<i class="ln-g">${I.dl}</i>`, load: `<i class="ln-sp"></i>`, fail: `<i class="ln-g">${I.retry}</i>` };
+  const langRow = (l, st, small, attrs) => `<button class="ln ${st}" data-ln="${l.code}" ${attrs}><span class="ln-t"><b lang="${l.code}">${l.name}</b>${small ? `<small>${small}</small>` : ""}</span>${LN[st]}</button>`;
+  const langSt = {}; // code -> "load" | "fail"
+  const langRows = () => LANGS.map(l => {
+    const st = l.code === T.code ? "on" : langSt[l.code] || (onPhone(l) ? "have" : "get"), kb = `${((C.langs || {})[l.code] || {}).kb} KB`;
+    // sizes only where languages are downloaded
+    const small = st === "load" ? t_("first_load") : st === "fail" ? t_("ln_fail") : !FETCHES ? "" : st === "get" ? kb : `${t_("ln_have")} · ${kb}`;
+    return langRow(l, st, small, st === "on" ? `aria-current="true"` : st === "get" ? `aria-label="${l.name}, ${kb}, ${t_("ln_get")}"` : "");
+  }).join("");
+  const drawLangs = () => { const b = $(".ln-b"); if (b && !first) morphKids(b, nodes(langRows())); };
+  async function langTap(l) { // in settings: a language not on this phone is downloaded, on any network; one that is here becomes the app's
+    if (l.code === T.code || langSt[l.code] === "load") return;
+    const get = FETCHES && (langSt[l.code] === "fail" || !onPhone(l));
+    langSt[l.code] = "load"; drawLangs();
+    try { await (get ? fetchLang(l) : switchLang(l)); delete langSt[l.code]; } catch { langSt[l.code] = "fail"; }
+    drawLangs();
+  }
+  // the first screen: a new person picks a language; also shown while the app downloads the chosen one, when an update no longer carries it
+  let first = null; // {on: the code picked, st: "" | "load" | "fail"}; null once the app is open
+  function drawFirst() { // in the language picked, with the few words that come with the content
+    const W = C.langs || {}; T = { code: first.on, ui: W[first.on] || W.en || {} }; BRAND = T.ui.brand; document.documentElement.lang = T.code;
+    document.body.className = "v-first";
+    const failed = first.st === "fail", rows = LANGS.map(l => { const on = l.code === first.on; return langRow(l, on ? "on" : "have", "", `role="radio" aria-checked="${on}"`); }).join("");
+    const go = first.st === "load" ? `<button class="btn" data-lngo aria-disabled="true">${LN.load}${t_("first_load")}</button>` : `<button class="btn" data-lngo>${failed ? I.retry + t_("first_again") : t_("first_go") + I.arrow}</button>`;
+    morphKids($(".top"), nodes(`<span class="logo">${logo()}</span>`));
+    morphKids(app, nodes(`<section class="lv-page"><h1 class="lv-h" id="lv-h">${t_("first_h")}</h1><div class="box ln-b" role="radiogroup" aria-labelledby="lv-h">${rows}</div>
+      ${failed ? `<p class="ln-e" role="alert">${I.alert}<span>${t_("first_fail")}</span></p>` : `<p class="lv-note">${t_("first_note")}</p>`}</section>
+      <div class="dock"><div class="acts">${go}</div>${failed && first.on !== "en" ? `<button class="skip" data-lnen>${t_("first_en")}</button>` : ""}</div>`));
+  }
+  async function firstGo(l, keep) { // the language is downloaded if need be, then the app opens in it. keep: it is the chosen one from now on
+    const me = first = { on: l.code, st: "load" }; drawFirst();
+    let L; try { L = await ready(l); } catch { if (first === me) { me.st = "fail"; drawFirst(); } return; }
+    if (first !== me) return; // another one was picked meanwhile
+    if (keep || !ls.get("lang")) ls.set("lang", l.code);
+    openApp(L);
+  }
+  function openApp(L) { first = null; useLang(L); $(".top").innerHTML = topHtml(); $(".nav").innerHTML = navHtml(); route(); }
+
   /* ---------- header, bottom menu, sheets ---------- */
-  const topHtml = () => `<a class="logo" href="#/"><img src="${$("link[data-logo]").getAttribute("href")}" alt=""><b>${BRAND}</b></a><a class="ib" href="#/search" aria-label="${t_("search")}">${I.search}</a><i></i><button class="lang" data-langs aria-label="${t_("language")}: ${T.name}">${I.globe}<span>${T.code.toUpperCase()}</span>${I.down}</button><i></i><a class="ib" href="#/settings" aria-label="${t_("settings")}">${I.gear}</a>`;
+  const logo = () => `<img src="${$("link[data-logo]").getAttribute("href")}" alt=""><b>${BRAND}</b>`;
+  const topHtml = () => `<a class="logo" href="#/">${logo()}</a><a class="ib" href="#/search" aria-label="${t_("search")}">${I.search}</a><a class="ib" href="#/settings" aria-label="${t_("settings")}">${I.gear}</a>`;
   const navHtml = () => [["", I.home, "home"], ["practice", I.book, "practice"], ["saved", I.mark, "saved"], ["learning", I.chart, "learning"], ["ask", I.chat, "ask"]].map(([h, ic, k]) => `<a href="#/${h}" data-nav="${k}">${ic}<span>${t_(k === "ask" ? k : "nav_" + k)}</span></a>`).join("");
-  $(".top").innerHTML = topHtml(); $(".nav").innerHTML = navHtml();
   let box = null, after = null; // the open sheet; the phone's back button closes it first
   function sheet(title, html) {
     box = document.createElement("dialog"); box.className = "sheet"; box.setAttribute("aria-label", title);
@@ -654,7 +718,7 @@
   window.hanamBack = () => {
     if (quit) closeQuit();
     else if (box) closeSheet();
-    else if ((location.hash.length > 1 ? location.hash : "#/") === "#/") openQuit();
+    else if (first || here() === "#/") openQuit();
     else if ($("[data-back]")) $("[data-back]").click();
     else { trail.length = 0; location.replace("#/"); }
     return "ok";
@@ -670,15 +734,15 @@
     openQuit(msg, ok); quit.addEventListener("click", e => { const b = e.target.closest("[data-quit]"); if (b && b.dataset.quit === "1") then(); });
   }
   function closeQuit() { if (!quit) return; quit.close(); quit.remove(); quit = null; }
-  const openLangs = () => sheet(t_("language"), `<ul class="rows">${LANGS.map(l => `<li><button class="row${l.code === T.code ? " on" : ""}" data-lang="${l.code}" lang="${l.code}"><span class="r-t">${l.name}</span>${l.code === T.code ? `<span class="ck">${I.check}</span>` : ""}</button></li>`).join("")}</ul>`);
-  const openRules = () => sheet(t_("rules_t"), T.rules.map(sec => `<section class="rules"><h3>${esc(sec.h)}</h3><ul>${sec.items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join(""));
+  const openRules = () => sheet(t_("rules_t"), (T.rules || langs.en.rules).map(sec => `<section class="rules"><h3>${esc(sec.h)}</h3><ul>${sec.items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join(""));
 
   /* ---------- routes ---------- */
   const trail = []; // pages visited, so a back arrow goes back instead of adding a page
   let guideId = null; // the sentence a new learner is sent to
   function route() {
+    if (first) return drawFirst(); // no page before the language
     contStop(); stopAll(); stopRec(); stopMine(); quiz = null; qAudio.pause(); sayAudio.pause(); dropSheet();
-    const h = location.hash.length > 1 ? location.hash : "#/";
+    const h = here();
     // a new learner (nothing practised, nothing opened) starts on the first sentence, with its steps shown
     if (h === "#/" && !demo && !ls.get("guided") && !ls.get("last") && !store.get("done").length && !Object.keys(log.get()).length) {
       ls.set("guided", "1"); const f = byCat(C.cats[0].id)[0]; guideId = f.id; location.replace(`#/c/${f.cat}/${f.id}`); return;
@@ -724,15 +788,15 @@
   }
   function morphKids(a, kids) { const old = [...a.childNodes]; kids.forEach((k, i) => old[i] ? morph(old[i], k) : a.append(k)); for (let i = kids.length; i < old.length; i++) old[i].remove(); }
   const nodes = html => { const t = document.createElement("template"); t.innerHTML = html; return [...t.content.childNodes]; };
-  async function switchLang(code) {
-    const l = LANGS.find(x => x.code === code); if (!l) return;
-    let L; try { L = await loadLang(l); } catch { return; }
-    ls.set("lang", code); useLang(L);
+  let turning = null; // the language being switched to: the last one tapped counts
+  async function switchLang(l) {
+    turning = l; const L = await ready(l); if (turning !== l) return;
+    ls.set("lang", l.code); useLang(L);
     const y = window.scrollY, old = [...app.childNodes];
     relang = { quiz, view: view && !view.mini ? { p: view.p, judge: view.judge, hide: view.hide, guide: view.guide, step: view.step } : null };
     try {
       morphKids($(".top"), nodes(topHtml())); morphKids($(".nav"), nodes(navHtml()));
-      draw(location.hash.length > 1 ? location.hash : "#/");
+      draw(here());
       const fresh = [...app.childNodes]; app.replaceChildren(...old); morphKids(app, fresh);
     } finally { relang = null; }
     window.scrollTo(0, y);
@@ -1007,7 +1071,13 @@
       return;
     }
     const sw = on("a[data-swap]"); if (sw) { e.preventDefault(); if (!sw.classList.contains("on")) { trail.pop(); location.replace(sw.getAttribute("href")); } return; }
-    if (on("[data-langs]")) return openLangs();
+    const ln = on("[data-ln]"); if (ln) { // a language: on the first screen it is only picked, in settings downloaded or switched to
+      const l = LANGS.find(x => x.code === ln.dataset.ln);
+      if (!first) langTap(l); else if (l.code !== first.on) { first = { on: l.code, st: "" }; drawFirst(); }
+      return;
+    }
+    if (on("[data-lngo]")) { if (first.st !== "load") firstGo(LANGS.find(l => l.code === first.on), true); return; }
+    if (on("[data-lnen]")) { firstGo(EN); return; } // for now when another language was chosen before: that one is asked for again at the next start
     const dd = on("[data-dd]"); if (dd) return openDd(dd.previousElementSibling);
     const tb = on("[data-time]"); if (tb) return openTime(tb.previousElementSibling);
     const dv = on("[data-ddv]"); if (dv) { const f = ddFor, v = dv.dataset.ddv; closeSheet(() => setField(f, v)); return; }
@@ -1015,7 +1085,6 @@
       const [h, m] = ddFor.value.split(":"), v = two(tm.dataset.v); setField(ddFor, tm.dataset.tm === "hour" ? `${v}:${m}` : `${h}:${v}`);
       for (const x of tm.parentElement.children) { x.classList.toggle("on", x === tm); x.setAttribute("aria-pressed", x === tm); } return; }
     if (on("[data-sclear]")) { const i = $("[data-search]"); i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); i.focus(); return; }
-    const lg = on("button[data-lang]"); if (lg) { const c = lg.dataset.lang; closeSheet(c === T.code ? null : () => switchLang(c)); return; }
     if (on("[data-exp]")) return exportProgress();
     if (on("[data-imp]")) { const f = $("[data-impf]"); f.value = ""; f.click(); return; }
     const rm = on("[data-rem]"); if (rm) { // the reminder offered with the first goal: tomorrow at this time
@@ -1101,8 +1170,8 @@
     else if (k === "time") { if (NATIVE.setReminder) NATIVE.setReminder(true, el.value); }
     else if (k === "update") { if (NATIVE.setUpdate) NATIVE.setUpdate(el.value); }
   });
-  // the app answers here, e.g. when notifications were not allowed
-  window.hanamNative = msg => { if (msg && msg.remind === false) { const s = $("[data-set=remind]"); if (s) { s.checked = false; $("[data-set=time]").parentElement.hidden = true; } } };
+  // the app answers here: notifications not allowed, a language downloaded or not
+  window.hanamNative = msg => { if (msg && asked[msg.lang]) asked[msg.lang](msg.ok); if (msg && msg.remind === false) { const s = $("[data-set=remind]"); if (s) { s.checked = false; $("[data-set=time]").parentElement.hidden = true; } } };
 
   // drag on the waveform to move through the sentence
   document.addEventListener("pointerdown", e => {
@@ -1128,5 +1197,12 @@
     d.scrollIntoView({ block: "nearest" });
   }, true);
   window.addEventListener("hashchange", route);
-  route();
+
+  /* ---------- start ---------- */
+  if (asks) { first = { on: lang.code, st: "" }; drawFirst(); }
+  else if (!onPhone(lang)) firstGo(lang);
+  else {
+    let L = null; try { L = await ready(lang); } catch {}
+    if (L) openApp(L); else { first = { on: lang.code, st: "fail" }; drawFirst(); }
+  }
 })();

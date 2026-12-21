@@ -53,12 +53,7 @@ h1,h2,h3{font-family:var(--head);font-weight:600;line-height:1.25;text-wrap:bala
 .logo{display:flex;align-items:center;gap:8px;min-width:0;margin-right:auto;min-height:48px}
 .logo img{width:30px;height:30px}
 .logo b{font:600 21px/1.2 var(--head);white-space:nowrap}
-.lang{display:flex;align-items:center;gap:6px;height:48px;padding:0 10px;font-size:15px;white-space:nowrap}
-.lang svg{width:20px;height:20px}
-.lang svg:last-child{width:15px;height:15px}
-.top i{width:1px;height:20px;background:var(--line)}
 .top .ib:last-child{margin-right:-12px}
-@media (max-width:359px){.top .ib{width:40px}.lang{padding:0 5px;gap:4px}.logo b{font-size:19px}}
 .top .ib svg{width:23px;height:23px}
 .nav{position:sticky;bottom:0;z-index:3;display:grid;grid-template-columns:repeat(5,1fr);height:calc(var(--nav) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:var(--paper);border-top:1px solid var(--line)}
 .nav a{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:2px;padding-top:7px;font-size:12.5px;line-height:1.15;color:var(--ink);text-align:center}
@@ -393,6 +388,31 @@ ol.ab-l{list-style:decimal}
 .ab-l li{margin-bottom:8px}
 .txt{display:block;width:100%;min-height:52px;margin-top:8px;color:var(--accent);font-size:15.5px}
 
+/* languages: the list in settings and on the first screen */
+.ln-b .ln{gap:12px;min-height:60px}
+.ln.fail{padding:9px 0}
+.ln-t{flex:1;min-width:0}
+.ln-t b{display:block;font-weight:500;font-size:17px;line-height:1.35}
+.ln-t small{display:block;margin-top:1px;font-size:13.5px;line-height:1.35;color:var(--soft);text-wrap:balance}
+.ln.on b{color:var(--accent);font-weight:600}
+.ln.fail small{color:var(--accent)}
+.ln-o{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border:1.6px solid #A89985;border-radius:50%}
+.ln-o.on{border-color:var(--accent);background:var(--accent);color:#FFF9F0}
+.ln-o svg{width:16px;height:16px;stroke-width:2.4}
+.ln-g{flex:none;color:var(--accent)}
+.ln-sp{flex:none;width:22px;height:22px;border:2.4px solid #E2CDBF;border-top-color:var(--accent);border-radius:50%;animation:spin .9s linear infinite}
+.btn .ln-sp{border-color:rgba(255,249,240,.4);border-top-color:#FFF9F0}
+@keyframes spin{to{transform:rotate(1turn)}}
+/* the first screen: only the name above, the choice in the middle, one button below */
+.v-first .scene,.v-first .nav{display:none}
+.lv-page{flex:1;display:flex;flex-direction:column;justify-content:center;padding:20px 0 12px}
+.lv-h{max-width:15em;margin-bottom:24px;font-size:27px}
+.lv-note{margin-top:16px;text-align:center;font-size:14.5px;color:var(--soft)}
+.ln-e{display:flex;gap:9px;margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--tint);font-size:15px;line-height:1.45}
+.ln-e svg{width:20px;height:20px;margin-top:1px;color:var(--accent)}
+.v-first .acts:last-child{margin-bottom:12px}
+.skip{display:block;width:100%;min-height:44px;margin-top:4px;color:var(--soft);font-size:15px;text-decoration:underline;text-decoration-color:#C9B8A2;text-underline-offset:3px}
+
 /* how to use: one folded card for each thing a learner wants to do; inside, the buttons as they look on that screen */
 .ug{display:flex;flex-direction:column;gap:10px;padding:18px 0 32px}
 .ug details{border:1px solid var(--line);border-radius:12px;background:var(--card)}
@@ -474,7 +494,7 @@ ol.ab-l{list-style:decimal}
 .ask-b a>svg:last-child{width:22px;height:22px;margin:0;color:var(--soft)}
 .ask-n+.ask-n{margin-top:10px}
 
-/* sheets from the bottom: languages, sentence list, reading help */
+/* sheets from the bottom: sentence list, choices, reading help */
 .sheet{width:100%;max-width:480px;max-height:84vh;margin:auto auto 0;border:0;border-radius:14px 14px 0 0;background:var(--card);color:var(--ink)}
 .sheet[open]{display:flex;flex-direction:column}
 .sheet::backdrop{background:rgba(48,37,30,.42)}
