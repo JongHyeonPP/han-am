@@ -1101,14 +1101,22 @@
   }
 
   // the app as on its first day: progress, choices and recordings go, the reminder is turned off, and the language is asked again. Downloaded files stay
+  let wiped = false; // reset: only the screen that says so is shown, and nothing more is kept, until Start opens the app again
   async function resetApp() {
     const set = appSet();
     if (NATIVE && NATIVE.setReminder) NATIVE.setReminder(false, "20:00");
     if (NATIVE && NATIVE.setUpdate && set.update && set.update !== "wifi") NATIVE.setUpdate("wifi");
     await recs.clear();
     for (const k of Object.keys(mine())) ls.del(k);
-    location.replace(location.pathname + (demo ? location.search : "")); // without ?lang=, which would skip the first screen
+    wiped = true; drawWiped();
   }
+  function drawWiped() {
+    document.body.className = "v-first"; $(".top").innerHTML = `<span class="logo">${logo()}</span>`;
+    app.innerHTML = `<section class="lv-page rs-page"><span class="rs-ic">${I.check}</span><h1 class="lv-h">${t_("reset_done")}</h1><p>${t_("reset_done_s")}</p></section>
+      <div class="dock"><div class="acts"><button class="btn" data-restart>${t_("reset_go")}${I.arrow}</button></div></div>`;
+    window.scrollTo(0, 0);
+  }
+  const restart = () => location.replace(location.pathname + (demo ? location.search : "")); // without ?lang=, which would skip the first screen
 
   /* ---------- settings ---------- */
   const mb = n => n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toLocaleString(T.code, { maximumFractionDigits: 1 }) + " MB";
@@ -1237,7 +1245,8 @@
   // the way its own back arrow does, a main tab goes home, and home always asks before closing the app
   let quit = null;
   window.hanamBack = () => {
-    if (quit) closeQuit();
+    if (wiped) restart();
+    else if (quit) closeQuit();
     else if (box) closeSheet();
     else if (first || here() === "#/") openQuit();
     else if ($("[data-back]")) $("[data-back]").click();
@@ -1260,6 +1269,7 @@
   /* ---------- routes ---------- */
   const trail = []; // pages visited, so a back arrow goes back instead of adding a page
   function route() {
+    if (wiped) return drawWiped();
     if (first) return drawFirst(); // no page before the language
     hush(); dropSheet();
     const h = here(), start = !entered; entered = true;
@@ -1672,6 +1682,7 @@
     const eb = on("[data-e]"); if (eb && ear) return earAct(eb.dataset.e);
     const hb = on("[data-h]"); if (hb) return hAct(hb.dataset.h);
     if (on("[data-shareapp]")) { shareApp(); return; }
+    if (on("[data-restart]")) { restart(); return; }
     if (on("[data-reset]")) { askOk(t_("reset_q"), t_("reset_ok"), resetApp); return; }
     if (on("[data-clear]")) { askOk(t_("s_rec_ask"), t_("delete"), () => recs.clear().then(useText)); return; }
     if (rec && view && view.g && on("[data-say], [data-rec]")) return; // nothing else sounds in a guided recording
