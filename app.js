@@ -1228,7 +1228,8 @@
   /* ---------- header, bottom menu, sheets ---------- */
   const logo = () => `<img src="${$("link[data-logo]").getAttribute("href")}" alt=""><b>${BRAND}</b>`;
   const topHtml = () => `<a class="logo" href="#/">${logo()}</a><a class="ib" href="#/search" aria-label="${t_("search")}">${I.search}</a><a class="ib" href="#/settings" aria-label="${t_("settings")}">${I.gear}</a>`;
-  const navHtml = () => [["", I.home, "home"], ["practice", I.book, "practice"], ["saved", I.mark, "saved"], ["learning", I.chart, "learning"], ["ask", I.chat, "ask"]].map(([h, ic, k]) => `<a href="#/${h}" data-nav="${k}">${ic}<span>${t_(k === "ask" ? k : "nav_" + k)}</span></a>`).join("");
+  const NAV_IC = { course: svg(`<path d="M5 19c3-1 3-5 6-6s3-5 8-8"/><circle cx="5" cy="19" r="1.6"/><circle cx="11" cy="13" r="1.6"/><circle cx="19" cy="5" r="1.6"/>`), review: svg(`<path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v4h4"/>`), me: svg(`<circle cx="12" cy="8" r="3.6"/><path d="M5 20c1-4 4-5.500 7-5.500s6 1.500 7 5.500"/>`) };
+  const navHtml = () => [["", I.home, "home", "Home"], ["course", NAV_IC.course, "course", "Course"], ["re", NAV_IC.review, "review", "Review"], ["me", NAV_IC.me, "me", "Me"]].map(([h, ic, k, t]) => `<a href="#/${h}" data-nav="${k}">${ic}<span>${t}</span></a>`).join("");
   let box = null, after = null; // the open sheet; the phone's back button closes it first
   function sheet(title, html) {
     box = document.createElement("dialog"); box.className = "sheet"; box.setAttribute("aria-label", title);
@@ -1266,6 +1267,587 @@
   function closeQuit() { if (!quit) return; quit.close(); quit.remove(); quit = null; }
   const openRules = () => sheet(t_("rules_t"), (T.rules || langs.en.rules).map(sec => `<section class="rules"><h3>${esc(sec.h)}</h3><ul>${sec.items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join(""));
 
+  /* ==== course ==== */
+  // The course (data/course.js): lessons that go step by step, starting from Hangul. English only for now.
+  // Nothing sounds yet: no recording was made for it. A play button answers the tap and a line says why.
+  const CZ = window.COURSE || { lessons: [], units: [], stages: [], pairs: {}, audio: {} };
+  const czL = n => CZ.lessons.find(x => x.n === +n);
+  const CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ", JUNG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ";
+  const CHO_R = ["g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"], JUNG_R = "a ae ya yae eo e yeo ye o wa wae oe yo u wo we wi yu eu ui i".split(" ");
+  const isSyl = ch => ch >= "가" && ch <= "힣";
+  const hSplit = ch => { const k = ch.charCodeAt(0) - 0xAC00; return [CHO[Math.floor(k / 588)], JUNG[Math.floor(k % 588 / 28)]]; };
+  const hJoin = (c, v) => String.fromCharCode(0xAC00 + CHO.indexOf(c) * 588 + JUNG.indexOf(v) * 28);
+  const romCh = ch => isSyl(ch) ? (([c, v]) => CHO_R[CHO.indexOf(c)] + JUNG_R[JUNG.indexOf(v)])(hSplit(ch)) : JUNG.includes(ch) ? JUNG_R[JUNG.indexOf(ch)] : CHO.includes(ch) ? CHO_R[CHO.indexOf(ch)] : "";
+  const rom = s => s.split(" ").map(w => [...w].map(romCh).join("·")).join(" ");
+  const kb = s => esc(s).replace(/[ㄱ-ㅣ가-힣]+(?: [ㄱ-ㅣ가-힣]+)*/g, m => `<b lang="ko">${m}</b>`); // Korean inside English text
+  const shuf = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const dayAdd = k => day(new Date(Date.now() + k * 864e5));
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`, misses = n => n === 1 ? "1 miss" : `${n} misses`;
+
+  /* what is kept: L: lessons finished {t, solo: [right, all], ty: {kind of question: [right, all]}, miss: {what was mixed up: times}, wr, rec},
+     ok: {target: [questions answered right alone]}, rv: {target: {due, step, n}}, carry: {pair: lessons left}, miss: [[day, pair]], at: where a lesson was left */
+  const czNew = () => ({ start: "", L: {}, ok: {}, rv: {}, carry: {}, miss: [], at: null });
+  const czGet = () => { try { return Object.assign(czNew(), JSON.parse(ls.get("cz")) || {}); } catch { return czNew(); } };
+  let cz = czGet(), run = null, czSaved = true, czCarried = "";
+  const czPut = () => { if (demo) return; try { localStorage.setItem("hanam.cz", JSON.stringify(cz)); czSaved = true; } catch { czSaved = false; } };
+  const czOld = () => !!(ls.get("done") || ls.get("log") || ls.get("last") || ls.get("first") || ls.get("guided")); // used the app before there was a course
+  const czDone = n => !!cz.L[n];
+  const czNext1 = () => CZ.lessons.find(l => !czDone(l.n)); // the lesson to go on with
+  const czKnown = n => [...new Set(CZ.lessons.filter(l => l.n <= n).flatMap(l => [...l.new]))]; // letters met up to lesson n
+  const czMet = () => [...new Set(CZ.lessons.filter(l => czDone(l.n)).flatMap(l => [...l.new]))];
+  const czWords = (n = 99) => CZ.lessons.filter(l => l.n <= n).flatMap(l => l.words.map(([w, m]) => ({ w, m, n: l.n })));
+  const czMean = w => (czWords().find(x => x.w === w) || {}).m || "";
+  const czSub = l => { const v = [...l.new].filter(c => JUNG.includes(c)).length, c = l.new.length - v, w = l.words.length; // "2 new vowels · 2 new words · about 13 min"
+    return [v && c ? plural(l.new.length, "letter") : v ? plural(v, "new vowel") : c ? plural(c, "new consonant") : "", w ? plural(w, l.new ? "new word" : "word") : "", `about ${l.min} min`].filter(Boolean).join(" · "); };
+  const czUnder = l => l.new ? `<b lang="ko">${[...l.new].join(" ")}</b>` : l.check ? "Checkpoint" : l.order ? "Milk or juice, one or two" : "";
+
+  /* ---------- sound ---------- */
+  const czSnd = new Audio();
+  const sKey = g => g.length === 1 && JUNG.includes(g) ? hJoin("ㅇ", g) : g.length === 1 && CHO.includes(g) ? "" : g; // a vowel alone sounds as its block with ㅇ
+  function czPlay(text, el) {
+    const f = CZ.audio[text]; czSnd.pause();
+    if (el) { el.classList.add("on"); setTimeout(() => el.classList.remove("on"), 450); }
+    if (f) { czSnd.src = `audio/c/${f}?v=${AV}`; czSnd.play().catch(() => {}); return; }
+    if (run && run.st) run.st.mute = true;
+    const m = $(".cz-mute"); if (m) m.hidden = false;
+  }
+
+  /* ---------- pieces ---------- */
+  const czEye = (t, mt) => `<div class="cz-eye"${mt ? ` style="margin-top:${mt}px"` : ""}>${t}</div>`;
+  const czChk = (t, no) => `<div class="cz-chk${no ? " no" : ""}">${no ? I.fwd : I.check}<span>${t}</span></div>`;
+  const czBack = (to, t, any) => `<header class="cz-back"><a class="ib" href="${to}" data-back${any ? '="1"' : ""} aria-label="Back">${I.back}</a><span>${t}</span></header>`;
+  const czA = (t, href, line) => `<a class="btn${line ? " line" : ""}" href="${href}">${t}</a>`;
+  const czB = (t, act, line, off) => `<button class="btn${line ? " line" : ""}${off ? " off" : ""}" data-cz="${act}"${off ? ' aria-disabled="true"' : ""}>${t}</button>`;
+  const czLi = (n, st, b, s, href) => `<li>${href ? `<a href="${href}">` : "<span>"}${n === "" ? "" : `<span class="cz-n ${st}">${st === "done" ? I.check : n}</span>`}<div><b>${b}</b>${s ? `<small>${s}</small>` : ""}</div>${href ? I.fwd : ""}${href ? "</a>" : "</span>"}</li>`;
+  const czProg = (a, b, t) => `<div class="prog">${bar(a, b)}<i>${t}</i></div>`;
+  const czLetters = (list, met) => `<div class="cz-read">${[...list].map(c => `<b lang="ko"${met.includes(c) ? "" : ' class="no"'}>${c}</b>`).join("")}</div>`;
+  const TK = { m1: ["milk", 1], m2: ["milk", 2], j1: ["juice", 1], j2: ["juice", 2] };
+  const tkSay = k => `${k[0] === "m" ? "우유" : "주스"} ${k[1] === "1" ? "하나" : "두 개"} 주세요`;
+  const tkOf = s => (s.startsWith("우유") ? "m" : "j") + (s.includes("하나") ? "1" : "2");
+  const slip = (what, n) => `<span class="cz-slip"><b>${what}</b><i>× ${n}</i></span>`;
+  const czMuteLine = () => `<p class="cz-mute"${run && run.st && run.st.mute ? "" : " hidden"}>No sound yet. The voice for these lessons is still being made.</p>`;
+
+  /* ---------- pages outside a lesson ---------- */
+  function czStartPage() { // someone new: where to start. Someone from before the course: what changed, first
+    if (czOld() && !cz.seen) {
+      app.innerHTML = `<h1 class="cz-h">${esc(BRAND)} now has a course</h1><p class="cz-p">Lessons go step by step, starting from Hangul.</p>
+        <section class="cz-card">${czEye("Your earlier practice")}${czChk("Your recordings and saved phrases are under Me, in Earlier practice.")}${czChk("Earlier practice does not count as course progress.", 1)}</section>
+        <div style="height:18px"></div>${czB("Choose where to start", "seen")}`;
+      return;
+    }
+    app.innerHTML = `<h1 class="cz-h">Where would you like to start?</h1>
+      <button class="cz-opt" data-cz="start" data-v="new"><b>I'm new to Hangul, the Korean alphabet</b><span>Start from the very first letter.</span></button>
+      <button class="cz-opt" data-cz="start" data-v="read"><b>I can read Hangul</b><span>The Hangul check is being made. For now, open any lesson or use the earlier practice.</span></button>
+      <button class="cz-opt" data-cz="start" data-v="some"><b>I know some Korean</b><span>Level 1 is being made. For now, open any lesson or use the earlier practice.</span></button>
+      <p class="cz-p s">Nothing is locked. You can open any lesson.</p>
+      <a class="cz-link" href="#/about">About this course</a>`;
+  }
+  function czHome() {
+    const at = cz.at && czL(cz.at.n), nx = czNext1(), u = CZ.units[0], done = CZ.lessons.filter(l => czDone(l.n)).length, due = czDue();
+    let card;
+    if (at) card = `${czEye(`In progress · ${u.name} · ${at.n} of ${u.lessons}`)}<h2>${kb(at.title)}</h2><div class="cz-sub" style="margin:4px 0 14px">You stopped at ${esc(cz.at.where || "this lesson")}.</div>${czA("Resume lesson", `#/lesson/${at.n}`)}`;
+    else if (nx) card = `${czEye(`${done ? "Next" : "First"} lesson · ${u.name} · ${nx.n} of ${u.lessons}`)}<h2>${kb(nx.title)}</h2><div class="cz-sub" style="margin:4px 0 14px">${czSub(nx)}</div>${czA("Start lesson", `#/lesson/${nx.n}`)}`;
+    else card = `${czEye(`${u.name} · ${done} of ${u.lessons} lessons`)}<h2>You have finished every lesson made so far</h2><div class="cz-sub" style="margin:4px 0 14px">Lessons ${done + 1} to ${u.lessons} are being made. Until then, review keeps what you learned.</div>${czA("Open review", "#/re")}`;
+    const all = czKnown(99), met = czMet();
+    app.innerHTML = `<section class="cz-card hot">${card}</section>
+      ${due.length ? `<section class="cz-card"><div class="cz-row"><div>${czEye("Today's review")}<h2 class="s">${plural(due.length, "item")}</h2><div class="cz-sub">${czDueFrom(due)}</div></div>${czA("Review", "#/re", 1)}</div></section>` : ""}
+      <section class="cz-card">${czEye("This unit")}<h2 class="s">${u.name}</h2><div class="cz-goal">Goal: ${u.goal.toLowerCase()}.</div>
+        <div style="margin-top:10px">${czProg(done, u.lessons, `${done} / ${u.lessons}`)}</div>
+        ${met.length ? `${czEye(`Letters introduced · ${met.length} of ${u.letters}`, 14)}${czLetters(nx ? czKnown(nx.n) : all, met)}` : ""}</section>
+      <p class="cz-note">${I.info}<span>The voice for these lessons is not recorded yet. Listening questions are silent for now.</span></p>`;
+  }
+  function czMap() {
+    const done = CZ.lessons.filter(l => czDone(l.n)).length;
+    app.innerHTML = `<h1 class="cz-h">Course</h1>${CZ.stages.map((s, i) => i ? `<section class="cz-stage"><span class="cz-tag soft">In preparation</span><h2>${s.name}</h2><p>${s.about}</p><div class="cz-meta"><span>${s.units} units</span></div></section>`
+      : `<a class="cz-stage now" href="#/course/h"><span class="cz-tag">You are here</span><h2>${s.name}</h2><p>${s.about}</p>${czProg(done, s.lessons, `${done} / ${s.lessons} lessons`)}<div class="cz-meta"><span>${s.units} units</span><b>Open${I.fwd}</b></div></a>`).join("")}
+      <a class="cz-link" href="#/about">About this course</a>`;
+  }
+  function czStage() {
+    const done = CZ.lessons.filter(l => czDone(l.n)).length;
+    app.innerHTML = `${czBack("#/course", "Hangul")}<ul class="cz-list">${CZ.units.map((u, i) => i ? czLi(i + 1, "", `${u.name} · ${u.title}`, `${u.goal} · ${u.lessons} lessons · In preparation`)
+      : czLi(1, done >= u.lessons ? "done" : "now", `${u.name} · ${u.title}`, `${u.goal} · ${done} of ${u.lessons} lessons`, "#/course/h1")).join("")}</ul>
+      <section class="cz-card">${czEye("Hangul check")}<div class="cz-sub">A check that shows which units you can skip. In preparation.</div></section>`;
+  }
+  function czUnit() {
+    const u = CZ.units[0], nx = czNext1(), made = CZ.lessons.length;
+    app.innerHTML = `${czBack("#/course/h", u.name)}<p class="cz-p s">Goal: ${u.goal.toLowerCase()}. You can open any lesson.</p>
+      <ul class="cz-list">${CZ.lessons.map(l => czLi(l.n, czDone(l.n) ? "done" : nx && nx.n === l.n ? "now" : "", kb(l.title), czUnder(l), `#/lesson/${l.n}`)).join("")}
+      ${made < u.lessons ? czLi("", "", `Lessons ${made + 1} to ${u.lessons}`, "In preparation") : ""}</ul>`;
+  }
+  function czSkipPage(l, nx) { // a lesson opened ahead of the others: what it builds on, never a locked door
+    const met = czMet(), need = czKnown(l.n - 1).filter(c => !met.includes(c)), did = CZ.lessons.filter(x => czDone(x.n)).map(x => x.n);
+    app.innerHTML = `${czBack("#/course/h1", `Lesson ${l.n}`)}<h1 class="cz-h">This lesson uses letters from lessons 1 to ${l.n - 1}</h1>
+      <p class="cz-p">${did.length ? `You have finished ${did.length === 1 ? "lesson" : "lessons"} ${did.join(", ")}.` : "You have not finished a lesson yet."}</p>
+      ${need.length ? `<section class="cz-card">${czEye("Letters you have not met yet")}${czLetters(need, [])}</section>` : ""}
+      <div style="height:18px"></div>${czA(`Go to lesson ${nx.n}`, `#/lesson/${nx.n}`)}<div style="height:10px"></div>${czB(`Start lesson ${l.n} anyway`, "anyway", 1)}`;
+  }
+  function czWait() { // for those who read Hangul already: the check is not made yet
+    app.innerHTML = `${czBack("#/", "Hangul check")}<h1 class="cz-h">The Hangul check is being made</h1>
+      <p class="cz-p">It will show which Hangul units you can skip. Until it is ready, nothing is locked: open any lesson, or use the sentence practice from before the course.</p>
+      <div style="height:18px"></div>${czA("Open the lesson list", "#/course/h1")}<div style="height:10px"></div>${czA("Earlier practice", "#/earlier", 1)}<a class="cz-link" href="#/lesson/1">Start from lesson 1 instead</a>`;
+  }
+  function czAbout(sub) {
+    const made = CZ.lessons.length, s = CZ.stages;
+    if (sub === "curriculum") { app.innerHTML = `${czBack("#/about", "About the curriculum", 1)}<p class="cz-p" style="margin-top:22px">The grammar, topics and functions of Levels 1 and 2 are taken from the International Standard Curriculum for Korean. The lessons, examples and questions were written for this app.</p>
+      <section class="cz-card">${czEye("Level 1 · placed in the course plan")}<div class="cz-stat"><div><b>45</b>grammar items</div><div><b>36</b>topics</div><div><b>18</b>functions</div></div>
+        ${czEye("Level 2 · placed so far", 14)}<div class="cz-stat"><div><b>45</b>grammar items</div><div><b>32</b>topics</div><div><b>14</b>functions</div></div></section>
+      <section class="cz-card">${czEye("Limits")}${czChk("The app checks listening, reading and building sentences. It does not grade speaking or handwriting.", 1)}${czChk("Finishing the course is not the same as passing TOPIK.", 1)}${czChk("Levels 1 and 2 are still being made.", 1)}</section>`; return; }
+    app.innerHTML = `${czBack("#/me", "About this course", 1)}<h1 class="cz-h">From your first letter to the end of the beginner level</h1>
+      <section class="cz-card">${czEye("Available now")}${czChk(`Hangul 1 · lessons 1 to ${made}`)}
+        ${czEye("In preparation", 14)}${czChk(`The voice. The lessons are silent for now.`, 1)}${czChk(`The other ${s[0].lessons - made} Hangul lessons and the Hangul check`, 1)}${czChk(`${s[1].name} · ${s[1].units} units, and ${s[2].name} · ${s[2].units} units`, 1)}</section>
+      <section class="cz-card">${czEye("What the app checks")}${czChk("Listening and reading.")}${czChk("Building words and sentences from pieces.")}
+        ${czEye("What it cannot judge", 14)}${czChk("Speaking: you record and compare. Handwriting: you trace. The app grades neither.", 1)}${czChk("It does not promise a test score.", 1)}</section>
+      <a class="cz-link" href="#/about/curriculum">About the curriculum</a>`;
+  }
+  function czEarlier() { // the app from before the course, whole, under Me
+    const rows = [["#/practice", "nav_practice"], ["#/practice/sounds", "tricky"], ["#/review", "q_review"], ["#/saved", "nav_saved"], ["#/learning", "nav_learning"], ["#/ask", "ask"]];
+    if (FS_ALL.length) rows.splice(1, 0, ["#/first", "fs"]); if (STEPS.length) rows.splice(1, 0, ["#/learn", "lh"]);
+    app.innerHTML = `${czBack("#/me", "Earlier practice")}<p class="cz-p s">Sentence practice from before the course. It does not count as course progress.</p>
+      <ul class="cz-list">${rows.map(([h, k]) => czLi("", "", esc(t_(k)), "", h)).join("")}</ul>`;
+  }
+  function czMe() {
+    const did = CZ.lessons.filter(l => czDone(l.n)), ty = {}; let wr = 0, rec = 0;
+    for (const l of did) { const r = cz.L[l.n]; for (const k in r.ty || {}) ty[k] = (ty[k] || 0) + r.ty[k][0]; wr += r.wr ? 1 : 0; rec += r.rec || 0; }
+    const said = [["hl", "Heard syllables and words and picked their letters"], ["ls", "Matched written letters and words to their sounds"], ["bd", "Built words from letters"], ["mean", "Picked the meaning of words"], ["ho", "Picked the drink and the number in orders heard"], ["ro", "Picked the drink and the number in orders read"], ["mo", "Built order sentences from word tiles"]]
+      .filter(([k]) => ty[k]).map(([k, t]) => czChk(`${t} · ${ty[k]} right without help`)).join("");
+    const loose = [wr && `Traced letters in ${plural(wr, "lesson")}`, rec && `Said orders out loud · ${plural(rec, "recording")}`].filter(Boolean).join(" · ");
+    app.innerHTML = `<h1 class="cz-h">Your progress</h1>
+      <div class="cz-stat"><div><b>${did.length}</b>lessons finished</div><div><b>${czMet().length}</b>letters introduced</div><div><b>${did.reduce((a, l) => a + l.words.length, 0)}</b>words introduced</div></div>
+      ${said || loose ? `<section class="cz-card">${said ? czEye("Checked by the app") + said : ""}${loose ? czEye("Practiced, not graded", said ? 14 : 0) + czChk(loose, 1) : ""}</section>` : ""}
+      <ul class="cz-list tight">${[["#/me/letters", "Letters and words"], ["#/earlier", "Earlier practice"], ["#/about", "About this course"], ["#/settings", "Settings"]].map(([h, t]) => czLi("", "", t, "", h)).join("")}</ul>`;
+  }
+  let czPick = ""; // the letter opened in the table
+  function czLettersPage() {
+    const met = czMet(), all = czKnown(99), V = "ㅏㅣㅗㅜㅓㅡㅔㅐㅛㅠㅑㅕㅒㅖㅘㅝㅚㅟㅙㅞㅢ", K = "ㅇㅁㄴㅎㅅㅈㄱㄷㅂㄹㅋㅍㅌㅊㄲㄸㅃㅆㅉ";
+    const grid = s => `<div class="cz-jamo">${[...s].map(c => met.includes(c) ? `<button lang="ko" data-cz="jamo" data-v="${c}"${c === czPick ? ' class="on"' : ""}>${c}</button>` : `<b lang="ko" class="no">${c}</b>`).join("")}</div>`;
+    const n = c => [...c].filter(x => met.includes(x)).length;
+    let card = "";
+    if (czPick && met.includes(czPick)) { const l = CZ.lessons.find(x => x.new.includes(czPick)), w = l.words.filter(([x]) => [...x].some(ch => isSyl(ch) && hSplit(ch).includes(czPick))).map(([x]) => `<b lang="ko">${x}</b>`).join(", ");
+      card = `<section class="cz-card"><div class="cz-row"><b class="cz-one" lang="ko">${czPick}</b><div><h2 class="s">${romCh(czPick) || "silent at the start of a block"}</h2><div class="cz-sub">Introduced in lesson ${l.n}${w ? ` · ${w}` : ""}</div></div>${sKey(czPick) ? `<button class="ib" data-cz="say" data-s="${sKey(czPick)}" aria-label="Play">${I.speaker}</button>` : ""}</div></section>`; }
+    const words = czWords().filter(x => czDone(x.n));
+    app.innerHTML = `${czBack("#/me", "Letters")}${czEye(`Vowels · ${n(V)} of ${V.length}`, 16)}${grid(V)}${czEye(`Consonants · ${n(K)} of ${K.length}`, 18)}${grid(K)}${card}
+      ${czMuteLine()}<ul class="cz-list tight" style="margin-top:18px">${czLi("", "", `Words · ${words.length}`, "", "#/me/words")}</ul>`;
+  }
+  function czWordsPage() {
+    const words = czWords().filter(x => czDone(x.n));
+    app.innerHTML = `${czBack("#/me/letters", `Words · ${words.length}`)}${words.length ? `<ul class="cz-list">${words.map(x => `<li><span><div><b lang="ko" class="cz-kw">${x.w}</b><small>${esc(x.m)} · lesson ${x.n}</small></div><button class="ib" data-cz="say" data-s="${x.w}" aria-label="Play">${I.speaker}</button></span></li>`).join("")}</ul>${czMuteLine()}` : `<p class="cz-p s" style="margin-top:22px">Words appear here once you finish a lesson.</p>`}`;
+  }
+
+  /* ---------- review: what comes back after some days, and the sounds that were mixed up ---------- */
+  const RV_GAP = [1, 3, 7, 14, 30], RV_MAX = 10;
+  const czDue = () => Object.keys(cz.rv).filter(k => cz.rv[k].due <= day()).sort((a, b) => cz.rv[a].due < cz.rv[b].due ? -1 : 1).slice(0, RV_MAX);
+  const czDueFrom = due => { const ns = [...new Set(due.map(k => cz.rv[k].n))].sort((a, b) => a - b); return ns.length > 1 ? `From lessons ${ns[0]} to ${ns[ns.length - 1]}` : `From lesson ${ns[0]}`; };
+  const czPool = () => CZ.lessons.filter(l => czDone(l.n)).flatMap(l => ["guided", "mixed", "solo", "ears", "read"].flatMap(p => (l[p] || []).map(q => ({ q, n: l.n }))));
+  function czRvItem(k) { // one question for what is due: a letter by ear or by eye, a word by its meaning
+    const v = k.slice(2), pool = czPool().filter(({ q }) => k[0] === "j" ? "hl ls".includes(q[0]) && [...q[1]].some(ch => isSyl(ch) && hSplit(ch).includes(v)) : (q[0] === "hm" || q[0] === "rm") && q[1] === v || q[0] === "mw" && q[2].split("/")[0] === v);
+    return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+  }
+  const czMissed = () => { const from = dayAdd(-7), c = {}; for (const [d, p] of cz.miss) if (d >= from && CZ.pairs[p]) c[p] = (c[p] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1]); };
+  function czReviewPage() {
+    const due = czDue(), nx = czNext1(), later = Object.values(cz.rv).filter(r => r.due > day()).sort((a, b) => a.due < b.due ? -1 : 1), miss = czMissed();
+    const j = due.filter(k => k[0] === "j").length, w = due.length - j;
+    const when = d => d === dayAdd(1) ? "tomorrow" : new Date(d + "T12:00").toLocaleDateString("en", { month: "short", day: "numeric" });
+    app.innerHTML = `<h1 class="cz-h">Review</h1>
+      ${due.length ? `<section class="cz-card hot">${czEye("Today")}<h2>${plural(due.length, "item")}</h2><div class="cz-sub" style="margin-bottom:12px">${[j && plural(j, "letter"), w && plural(w, "word")].filter(Boolean).join(", ")}. About ${Math.max(1, Math.round(due.length / 4))} min.</div>${czA("Start review", "#/re/go")}</section>`
+        : `<section class="cz-card">${czEye("Today")}<h2 class="s">Nothing to review today</h2><div class="cz-sub" style="margin:4px 0 12px">${later.length ? `Next review: ${when(later[0].due)}.` : "What you learn in a lesson comes back here after a day."}</div>${nx ? czA(`Go to lesson ${nx.n}`, `#/lesson/${nx.n}`, 1) : ""}</section>`}
+      ${miss.length ? `<section class="cz-card">${czEye("Sounds to practice")}<ul class="cz-list in">${miss.map(([p, c]) => czLi("", "", `<b lang="ko">${p[0]}</b> · <b lang="ko">${p[1]}</b>`, `${misses(c)} this week`, `#/re/p/${encodeURIComponent(p)}`)).join("")}</ul></section>` : ""}`;
+  }
+
+  /* ---------- a lesson: its parts, and one screen at a time ---------- */
+  // mode of a question: help (guided, mixed: a miss is explained), solo (alone: only the answer; it comes back in "Let's try again"),
+  // test (quick review), tell (new words: sound and meaning said after either answer), free (not kept), redo, extra, rv (review), drill, more (one more of the same after a miss)
+  function czReviewOf(L) { // the lesson's four questions; a pair still mixed up takes the place of the last one
+    const qs = L.review.slice(), p = Object.keys(cz.carry).find(k => cz.carry[k] > 0 && CZ.pairs[k]);
+    czCarried = ""; if (p) { const it = czPairItems(p, L.n - 1, 1)[0]; if (it) { qs[qs.length - 1] = it; czCarried = p; } }
+    return qs;
+  }
+  function czPlan(L) {
+    const P = [], add = (key, label, steps) => P.push({ key, label, steps }), qs = (list, mode) => list.map((q, i) => q[0] === "cd" ? { card: [q[1], q[2]] } : { q, mode, i });
+    add("open", "Listen and say", L.open.map(o => o[0] === "st" ? { q: o, mode: "free" } : o[0] === "talk" ? { talk: o } : { open: o }));
+    if (L.review) add("review", "Quick review", qs(czReviewOf(L), "test"));
+    if (L.show) add("show", "Learn", L.show.map(s => ({ show: s })));
+    if (L.read) add("read", "Read new words", qs(L.read, "tell"));
+    if (L.ears) add("ears", "Similar sounds", qs(L.ears, "help"));
+    if (L.guided) add("guided", "Guided practice", qs(L.guided, "help"));
+    if (L.mixed) add("mixed", "Mixed practice", qs(L.mixed, "help"));
+    if (L.write) add("write", "Write", L.write[0].split(" ").map(g => ({ write: g, t: L.write[1] })));
+    if (L.say) add("say", "Say it", L.say.map(k => ({ say: k })));
+    add("solo", L.check ? "Checkpoint" : "On your own", qs(L.solo, "solo"));
+    add("redo", L.check ? "Extra practice" : "Let's try again", []);
+    add("wrap", "Done", [{ wrap: 1 }]);
+    return P;
+  }
+  function czOpen(n, from) { // from: where it was left ({pi, si, solo})
+    const L = czL(n); czCarried = ""; run = { kind: "lesson", n, L, P: czPlan(L), carried: czCarried, pi: 0, si: 0, solo: [], missed: {}, recs: 0, wrote: false };
+    if (from && run.P[from.pi]) { run.solo = from.solo || []; run.pi = from.pi; run.si = Math.min(from.si, Math.max(0, run.P[from.pi].steps.length - 1));
+      if (run.P[run.pi].key === "solo" && L.check) { run.si = 0; run.solo = []; } // a checkpoint left in the middle starts again
+      if (run.P[run.pi].key === "redo") { czFillRedo(); if (!run.P[run.pi].steps.length) run.pi++; }
+      if (run.P[run.pi].key === "wrap") { run.pi = run.P.findIndex(p => p.key === "solo"); run.si = 0; run.solo = []; } }
+    czEnter();
+  }
+  function czEnter() { // the screen at pi, si
+    clearTimeout(run.timer); czRecCut();
+    const p = run.P[run.pi]; run.step = p.steps[run.si]; run.st = run.step.q ? czQInit(run.step.q) : {};
+    if (run.kind === "lesson" && p.key !== "wrap" && !run.fin) { cz.at = { n: run.n, pi: run.pi, si: run.si, solo: run.solo, where: czWhere() }; czPut(); }
+    if (run.step.wrap && run.kind === "lesson" && !run.fin) czFinish();
+    czDraw(); window.scrollTo(0, 0);
+  }
+  const czCount = () => { const p = run.P[run.pi], qs = p.steps.filter(s => (s.q || s.write || s.say) && (!s.extra || s === run.step)), i = qs.indexOf(run.step); return i < 0 || qs.length < 2 ? "" : `${i + 1} of ${qs.length}`; };
+  const czWhere = () => { const c = czCount(); return `${run.P[run.pi].label}${c ? `, question ${c}` : ""}`; };
+  function czNext() {
+    clearTimeout(run.timer); const p = run.P[run.pi];
+    if (run.si + 1 < p.steps.length) { run.si++; return czEnter(); }
+    if (run.kind !== "lesson") { run.over = true; return czDraw(); }
+    if (p.key === "solo") { if (run.L.check) return czGo("wrap"); czFillRedo(); return czGo(run.P.find(x => x.key === "redo").steps.length ? "redo" : "wrap"); }
+    if (p.key === "redo") { if (run.extra) run.extraDone = true; return czGo("wrap"); }
+    run.pi++; run.si = 0; czEnter();
+  }
+  function czGo(key) { run.pi = run.P.findIndex(p => p.key === key); run.si = 0; czEnter(); }
+  // what was mixed up alone comes back: an explanation, then other examples
+  function czFillRedo() { const k = {}; for (const s of run.solo) if (!s.ok && s.kind) k[s.kind] = (k[s.kind] || 0) + 1; run.P.find(p => p.key === "redo").steps = czRedo(Object.keys(k), run.L, 0); }
+  function czSwap(s, key) { return [...s].map(ch => { if (!isSyl(ch)) return ch; let [c, v] = hSplit(ch); const f = j => j === key[0] ? key[1] : j === key[1] ? key[0] : j; return hJoin(f(c), f(v)); }).join(""); }
+  function czPairItems(key, n, count) { // questions by ear for two letters, over the letters met up to lesson n
+    const known = czKnown(n), vow = JUNG.includes(key[0]), others = known.filter(j => JUNG.includes(j) !== vow && j !== "ㅐ");
+    if (!known.includes(key[0]) || !known.includes(key[1])) return [];
+    const prs = shuf(others.map(o => vow ? [hJoin(o, key[0]), hJoin(o, key[1])] : [hJoin(key[0], o), hJoin(key[1], o)]));
+    return Array.from({ length: count }, (_, i) => { const p = prs[i % prs.length]; return ["hl", p[Math.floor(Math.random() * 2)], p.join("/")]; });
+  }
+  function czRedo(kinds, L, per) { // per: questions for each pair in extra practice; 0: the lesson's own examples
+    const S = [], mode = per ? "extra" : "redo", others = w => shuf(czWords(L.n).filter(x => x.w !== w).map(x => x.m)).slice(0, 2);
+    for (const k of kinds) {
+      const q = (...list) => list.forEach(x => S.push({ q: x, mode, kind: k }));
+      if (CZ.pairs[k]) {
+        const own = !per && L.redo[k] ? L.redo[k].split(" ").map(t => t[0] === "=" ? ["sd", t[1], t[2]] : ["hl", t, `${t}/${czSwap(t, k)}`]) : czPairItems(k, L.n, per || 2);
+        if (own.length) { S.push({ explain: k }); q(...own); }
+      } else if (k.startsWith("mean:")) { const w = k.slice(5), m = czMean(w); const was = CZ.lessons.filter(x => x.n <= L.n).flatMap(x => [...(x.solo || []), ...(x.mixed || []), ...(x.read || [])]).find(x => (x[0] === "hm" || x[0] === "rm") && x[1] === w); if (m) { S.push({ card: [w, m] }); q(["rm", w, was ? was[2] : [m, ...others(w)].join("/")]); } }
+      else if (k.startsWith("spell:")) { const w = k.slice(6), it = (L.mixed || []).find(x => x[0] === "sp" && x[2].split("/")[0] === w); if (it) { S.push({ card: [w, czMean(w)] }); q(it); } }
+      else if (k === "count") { S.push({ show: ["b", "하나=one|두 개=two", "One: 하나. Two: 두 개."] }); q(["pc", "milk", 1], ["pc", "hat", 2]); }
+      else if (k === "drink") { S.push({ show: ["b", "우유=milk|주스=juice", "The drink comes first."] }); q(["ho", "주스 하나 주세요", "m1/j1"], ["ho", "우유 두 개 주세요", "m2/j2"], ...(per ? [["ho", "우유 하나 주세요", "m1/j1"], ["ho", "주스 두 개 주세요", "m2/j2"]] : [])); }
+      else if (k === "num") { S.push({ show: ["b", "하나=one|두 개=two", "The number goes in the middle."] }); q(["ho", "우유 두 개 주세요", "m1/m2"], ["ho", "주스 하나 주세요", "j1/j2"], ...(per ? [["ho", "주스 두 개 주세요", "j1/j2"], ["ho", "우유 하나 주세요", "m1/m2"]] : [])); }
+      else if (k === "order") { S.push({ show: ["s", "우유|하나|주세요", "what|how many|please give me", "One milk, please.", "The number goes in the middle: thing, how many, 주세요."] }); q(["mo", "j1"], ...(per ? [["mo", "m2"]] : [])); }
+    }
+    return S;
+  }
+
+  /* ---------- a question: what it starts with, what was mixed up, what is said after ---------- */
+  function czQInit(q) {
+    const [t, a, b] = q, st = { pick: null, done: false, ok: null, heard: [] }, o = typeof b === "string" ? b.split("/") : [];
+    if (t === "hl" || t === "ls") { st.opts = shuf(o); st.ans = a; }
+    else if (["mw", "hm", "rm", "sp", "nx", "st"].includes(t)) { st.opts = shuf(o); st.ans = o[0]; }
+    else if (t === "sd") { st.opts = ["Same", "Different"]; st.ans = a === b ? "Same" : "Different"; }
+    else if (t === "pc") { st.opts = ["하나", "두 개"]; st.ans = b === 1 ? "하나" : "두 개"; }
+    else if (t === "ho" || t === "ro") { st.opts = (b || "m1/m2/j1/j2").split("/"); st.ans = tkOf(a); }
+    else if (t === "bd") { const known = czKnown(run.step && run.step.n || run.n || 99); st.cons = known.filter(j => CHO.includes(j)); st.vows = known.filter(j => JUNG.includes(j)); st.ans = a.replace(/ /g, "");
+      st.fixed = st.cons.length < 2; st.blocks = [...st.ans].map(() => ({ c: st.fixed ? "ㅇ" : "", v: "" })); st.cur = 0; }
+    else if (t === "mo") { st.ans = tkSay(a); st.line = []; st.tiles = shuf(["우유", "주스", "하나", "두 개", "주세요"]); }
+    else if (t === "fx") { const W = s => [s.split(" ")[0], s.includes("하나") ? "하나" : "두 개", "주세요"]; st.words = W(b); const r = W(tkSay(a)); st.bad = st.words.findIndex((w, i) => w !== r[i]); st.fix = r[st.bad]; st.stage = 1;
+      st.tiles = shuf([...["우유", "주스", "하나", "두 개"].filter(w => !st.words.includes(w)), "주세요"]); st.ans = "ok"; }
+    return st;
+  }
+  const czBuilt = st => st.blocks.map(b => b.c && b.v ? hJoin(b.c, b.v) : b.c || b.v || "").join("");
+  function czPairOf(x, y) { // the first two letters that differ, as a pair that has an explanation when there is one
+    x = x.replace(/ /g, ""); y = y.replace(/ /g, ""); if (x.length !== y.length) return "";
+    for (let i = 0; i < x.length; i++) { if (x[i] === y[i] || !isSyl(x[i]) || !isSyl(y[i])) continue; const a = hSplit(x[i]), b = hSplit(y[i]), k = a[0] !== b[0] ? 0 : 1; return CZ.pairs[a[k] + b[k]] ? a[k] + b[k] : CZ.pairs[b[k] + a[k]] ? b[k] + a[k] : a[k] + b[k]; }
+    return "";
+  }
+  function czKind(q, st) {
+    const [t, a] = q, p = st.pick;
+    if (t === "hl" || t === "ls" || t === "bd") return czPairOf(st.ans, p);
+    if (t === "hm" || t === "rm") return "mean:" + a;
+    if (t === "mw") return "mean:" + st.ans;
+    if (t === "sp") return "spell:" + st.ans;
+    if (t === "pc") return "count";
+    if (t === "ho" || t === "ro") return p[0] !== st.ans[0] ? "drink" : "num";
+    if (t === "mo") { const w = p.split("|"), r = st.ans.split(" "); return w[0] !== "우유" && w[0] !== "주스" || w[w.length - 1] !== "주세요" ? "order" : w[0] !== r[0] ? "drink" : "num"; }
+    if (t === "fx") return st.bad === 0 ? "drink" : "num";
+    return "";
+  }
+  const czTargets = (q, L) => { const [t, a] = q, known = w => czWords().some(x => x.w === w); // what a right answer alone speaks for: the lesson's new letters in it, or the word
+    if (t === "hl" || t === "ls" || t === "bd") return [...new Set([...a].filter(isSyl).flatMap(hSplit))].filter(j => L.new.includes(j)).map(j => "j:" + j);
+    if ((t === "hm" || t === "rm") && known(a)) return ["w:" + a];
+    if (t === "mw" && known(q[2].split("/")[0])) return ["w:" + q[2].split("/")[0]];
+    return []; };
+  const TYPE = t => t === "hm" || t === "rm" || t === "mw" ? "mean" : t;
+  function czTell(q, st) { // what it was, in words
+    const [t, a, b] = q, p = st.pick, n = st.opts ? st.opts.indexOf(st.ans) + 1 : 0;
+    if (t === "hl" || t === "bd") return `It was ${kb(a)}.`;
+    if (t === "ls") return `It was sound ${n}.`;
+    if (t === "st") return `Here you say sound ${n}.`;
+    if (t === "hm" || t === "rm") return `${kb(a)} means ${esc(st.ans)}.`;
+    if (t === "mw" || t === "sp") return `It is ${kb(st.ans)}.`;
+    if (t === "sd") return st.ans === "Same" ? "They were the same." : "They were different.";
+    if (t === "pc") return `${b === 1 ? "One" : "Two"}: ${kb(st.ans)}.`;
+    if (t === "ho" || t === "ro") { const d = p[0] !== st.ans[0], k = p[1] !== st.ans[1]; return d && k ? "The drink and the number were both different." : d ? "The number was right. The drink was not." : "The drink was right. The number was not."; }
+    if (t === "mo") return `It is ${kb(st.ans)}.`;
+    if (t === "fx") return `The word to change was ${kb(st.words[st.bad])}. It becomes ${kb(st.fix)}.`;
+    if (t === "nx") return `You say ${kb(st.ans)}.`;
+    return "";
+  }
+  const czSays = (...l) => `<div class="cz-pair">${l.map(s => `<button lang="ko" data-cz="say" data-s="${s}">${I.play}${s}</button>`).join("")}</div>`;
+  const fbBox = (h, p, extra, good, btn) => `<section class="cz-fb${good ? " good" : ""}" role="status"><h3>${h}</h3>${p ? `<p>${p}</p>` : ""}${extra || ""}${btn || ""}</section>`;
+  function czMore(kind, q) { // one more of the same right after a miss in practice
+    if (CZ.pairs[kind]) { const l = czPairItems(kind, run.n || 99, 3).filter(x => x[1] !== q[1]); return l[0] || null; }
+    if (q[0] === "ho" && kind === "drink") { const k = tkOf(q[1])[1]; return ["ho", tkSay((tkOf(q[1])[0] === "m" ? "j" : "m") + k), `m${k}/j${k}`]; }
+    if (q[0] === "ho" && kind === "num") { const d = tkOf(q[1])[0]; return ["ho", tkSay(d + (tkOf(q[1])[1] === "1" ? "2" : "1")), `${d}1/${d}2`]; }
+    return null;
+  }
+  function czFb(s, st) {
+    if (!st.done) return "";
+    const q = s.q, [t, a] = q, go = czB("Continue", "next");
+    if (s.mode === "tell") { const m = czMean(a); return fbBox(m ? `${kb(a)} means ${esc(m)}.` : czTell(q, st), st.ok ? (t === "ls" ? "You read a word you had not met before." : "") : t === "ls" ? czTell(q, st) : "", czSays(a), st.ok, go); }
+    if (st.ok) return fbBox("Right.", "", "", 1, "");
+    const kind = czKind(q, st), ex = CZ.pairs[kind], said = t === "hl" || t === "bd" ? [a] : t === "hm" ? [a] : t === "ho" ? [a] : [];
+    if (s.mode === "help" || s.mode === "more") {
+      const more = s.mode === "help" && czMore(kind, q); st.more = more || null;
+      if (t === "ho" || t === "ro") { const w = kind === "drink" ? (st.ans[0] === "m" ? "우유: milk" : "주스: juice") : (st.ans[1] === "1" ? "하나: one" : "두 개: two"); return fbBox(czTell(q, st), `You ${t === "ho" ? "heard" : "read"} ${kb(w)}.`, kind === "drink" ? czSays("우유", "주스") : czSays("하나", "두 개"), 0, czB(more ? "Try another one" : "Continue", "next")); }
+      const two = t === "hl" && st.pick ? czSays(a, st.pick) : said.length ? czSays(...said) : "";
+      return fbBox(czTell(q, st), ex ? `${kb(ex.a)} Listen to both.` : "", two, 0, czB(more ? "Try another one" : "Continue", "next"));
+    }
+    return fbBox(czTell(q, st), s.mode === "solo" && !run.L.check ? "This one comes back at the end of the lesson." : "", said.length ? czSays(...said) : "", 0, go);
+  }
+  function czAnswer(pick) {
+    const s = run.step, st = run.st, q = s.q; if (!q || st.done) return;
+    st.done = true; st.pick = pick; st.ok = pick === st.ans;
+    const kind = st.ok ? "" : czKind(q, st), today = day();
+    if (!st.ok && CZ.pairs[kind]) cz.miss.push([today, kind]);
+    if (s.mode === "solo") run.solo.push({ i: s.i, ok: st.ok, kind, t: TYPE(q[0]) });
+    if (s.mode === "redo" && !st.ok && CZ.pairs[kind]) cz.carry[kind] = 3; // mixed up again: it comes back in the next three lessons
+    if (s.mode === "extra" || s.mode === "drill") { const r = run.tally[s.kind || "all"] = run.tally[s.kind || "all"] || [0, 0]; r[1]++; if (st.ok) r[0]++; }
+    if (s.mode === "rv") { const r = cz.rv[s.key]; r.step = st.ok ? Math.min(r.step + 1, RV_GAP.length - 1) : 0; r.due = dayAdd(RV_GAP[r.step]); if (st.ok) cz.ok[s.key] = [...new Set([...(cz.ok[s.key] || []), "rv:" + today])]; run.right += st.ok ? 1 : 0; }
+    cz.miss = cz.miss.filter(([d]) => d >= dayAdd(-30)); czPut();
+    czDraw();
+    if (q[0] === "rm") czPlay(q[1]);
+    if (st.ok && s.mode !== "tell") run.timer = setTimeout(() => { if (run && run.step === s) czNext(); }, 1000);
+  }
+  function czAfter() { // Continue under what was said about an answer
+    const st = run.st;
+    if (st.more) { const p = run.P[run.pi]; p.steps.splice(run.si + 1, 0, { q: st.more, mode: "more", extra: true }); }
+    czNext();
+  }
+  function czFinish() { // the lesson was gone through to its end: kept once
+    const L = run.L, ty = {}, miss = {}, was = cz.L[L.n]; run.fin = true;
+    for (const s of run.solo) { const r = ty[s.t] = ty[s.t] || [0, 0]; r[1]++; if (s.ok) r[0]++; else if (s.kind) miss[s.kind] = (miss[s.kind] || 0) + 1; }
+    const right = run.solo.filter(s => s.ok).length;
+    cz.L[L.n] = { t: Date.now(), solo: [right, run.solo.length], ty, miss, wr: run.wrote || (was && was.wr) || false, rec: run.recs + (was && was.rec || 0) };
+    for (const s of run.solo) if (s.ok) for (const k of czTargets(L.solo[s.i], L)) cz.ok[k] = [...new Set([...(cz.ok[k] || []), `${L.n}.${s.i}`])];
+    for (const k of [...[...L.new].map(j => "j:" + j), ...L.words.map(([w]) => "w:" + w)]) if (!cz.rv[k]) cz.rv[k] = { due: dayAdd(1), step: 0, n: L.n };
+    if (!was && run.carried && cz.carry[run.carried] > 0) cz.carry[run.carried]--; // one of its three lessons went by
+    if (L.check) for (const k in miss) if (CZ.pairs[k]) cz.carry[k] = 3;
+    cz.at = null; czPut();
+  }
+
+  /* ---------- drawing a screen ---------- */
+  const czListen = (s, small) => `<button class="cz-listen${small ? " s" : ""}" data-cz="hear" data-s="${s}" aria-label="Play">${I.play}</button>`;
+  const czSayBtn = s => `<button class="cz-say" data-cz="say" data-s="${s}">${I.play}Listen</button>`;
+  function czTop() {
+    const p = run.P[run.pi], one = run.kind !== "lesson" || p.key === "solo" && run.L.check, n = run.P.length - (run.kind === "lesson" ? 1 : 0);
+    const seg = one ? `<div class="cz-seg one" role="img" aria-label="${czCount()}"><i style="--p:${Math.round((run.over ? p.steps.length : run.si) / p.steps.length * 100)}%"></i></div>`
+      : `<div class="cz-seg" role="img" aria-label="Part ${Math.min(run.pi + 1, n)} of ${n}">${Array.from({ length: n }, (_, i) => `<i class="${i < run.pi ? "done" : i === run.pi ? "now" : ""}"></i>`).join("")}</div>`;
+    return `<header class="cz-ltop"><button class="ib" data-cz="quit" aria-label="Close">${I.close}</button>${seg}</header>`;
+  }
+  const czPart = () => { const p = run.P[run.pi], c = czCount(), head = run.kind === "lesson" ? `Lesson ${run.n} · ` : ""; return `<div class="cz-part">${head}${run.step.extra ? "One more" : p.label + (c ? ` · ${c}` : "")}</div>`; };
+  function czDraw() {
+    if (!run) return;
+    const s = run.step, st = run.st; let h;
+    if (run.over) h = czOverHtml();
+    else if (s.wrap) h = czWrapHtml();
+    else if (s.open) h = `<h1 class="cz-q">${esc(s.open[1])}${s.open[2] ? `<small>${esc(s.open[2])}</small>` : ""}</h1>${czListen(s.open[0])}<p class="cz-tell c">Listen, then say it out loud. You don't need to read it yet.</p>${czMuteLine()}<div class="grow"></div>${czB("Next", "next")}`;
+    else if (s.talk) h = `<h1 class="cz-q">At the counter<small>Listen to the server. Read what the customer says.</small></h1>
+      <div class="cz-bub"><button class="cz-say" data-cz="say" data-s="${s.talk[1]}">${I.play}Listen</button><small>What can I get you?</small></div>
+      <div class="cz-bub me"><b lang="ko">${s.talk[2]}</b><button class="cz-say" data-cz="say" data-s="${s.talk[2]}">${I.play}</button><small>One milk, please.</small></div>
+      <div class="cz-bub"><button class="cz-say" data-cz="say" data-s="${s.talk[3]}">${I.play}Listen</button><small>Yes.</small></div>${czMuteLine()}<div class="grow"></div>${czB("Next", "next")}`;
+    else if (s.show) h = czShowHtml(s.show) + `${czMuteLine()}<div class="grow"></div>${czB("Next", "next")}`;
+    else if (s.card) h = `<div class="cz-word${s.card[0].length > 4 ? " m" : ""}" lang="ko">${s.card[0]}</div><div class="cz-rom">${rom(s.card[0])}</div><div class="cz-mean">${esc(s.card[1])}</div>${czSayBtn(s.card[0])}${czMuteLine()}<p class="cz-tell c">Take a look. A question about it comes next.</p><div class="grow"></div>${czB("Next", "next")}`;
+    else if (s.explain) { const k = s.explain, vow = JUNG.includes(k[0]), x = vow ? hJoin("ㅇ", k[0]) : hJoin(k[0], "ㅏ"), y = vow ? hJoin("ㅇ", k[1]) : hJoin(k[1], "ㅏ"), ex = CZ.pairs[k];
+      h = `<h1 class="cz-q"><b lang="ko">${k[0]}</b> and <b lang="ko">${k[1]}</b><small>Listen to them one after the other, twice.</small></h1>
+        <div class="cz-two"><div class="cz-block"><b lang="ko">${x}</b></div><div class="cz-block"><b lang="ko">${y}</b></div></div><div style="margin-top:14px">${czSays(x, y)}</div>
+        <p class="cz-tell">${kb(ex.b || ex.a)}</p>${czMuteLine()}<div class="grow"></div>${czB("Try some more", "next")}`; }
+    else if (s.write) h = `<h1 class="cz-q">Trace it<small>${kb(s.t)}</small></h1><div class="cz-pad${s.write.length > 1 ? " w" : ""}"><b lang="ko">${s.write}</b><canvas width="${s.write.length > 1 ? 600 : 440}" height="440"></canvas></div>
+      <p class="cz-hint">The app does not grade handwriting.</p><div class="grow"></div>${czB("Clear", "wclear", 1)}${czB("Done", "wdone", 0, !st.drawn)}`;
+    else if (s.say) h = czSayHtml(s, st);
+    else h = czQHtml(s, st);
+    app.innerHTML = czTop() + (run.over || s.wrap ? "" : czPart()) + h;
+    if (s.write && !run.over) czPad();
+  }
+  function czShowHtml(S) {
+    if (S[0] === "w") return `<div class="cz-word${S[1].length > 4 ? " m" : ""}" lang="ko">${S[1]}</div><div class="cz-rom">${rom(S[1])}</div><div class="cz-mean">${esc(S[2])}</div>${czSayBtn(S[1])}${S[3] ? `<p class="cz-tell">${kb(S[3])}</p>` : ""}`;
+    if (S[0] === "s") { const w = S[1].split("|"), l = S[2].split("|"); return `<div class="cz-line plain">${w.map((x, i) => `<span><b lang="ko">${x}</b><small>${l[i]}</small></span>`).join("")}</div><div class="cz-mean" style="margin-top:14px">${esc(S[3])}</div>${czSayBtn(w.join(" "))}${S[4] ? `<p class="cz-tell">${kb(S[4])}</p>` : ""}`; }
+    const tok = S[1].split("|").map(x => x.split("=")), glyphs = tok.filter(([g]) => g !== "+" && g !== "→"), long = glyphs.some(([g]) => g.length > 1), size = long ? "w" : glyphs.length > 3 ? "s" : glyphs.length > 2 ? "m" : "";
+    return `<div class="cz-big ${size}">${tok.map(([g, cap]) => g === "+" || g === "→" ? `<span class="cz-op">${g}</span>` : `<button class="cz-block" data-cz="say" data-s="${sKey(g)}"${sKey(g) ? "" : " disabled"}><b lang="ko">${g}</b><span>${esc(cap || romCh(g) || (g.length > 1 ? rom(g) : ""))}</span></button>`).join("")}</div>
+      ${glyphs.some(([g]) => sKey(g)) ? `<p class="cz-hint">Tap a block to hear it.</p>` : ""}${S[2] ? `<p class="cz-tell">${kb(S[2])}</p>` : ""}`;
+  }
+  function czQHtml(s, st) {
+    const q = s.q, [t, a, b] = q, need = ["hl", "hm", "ho", "nx"].includes(t) && !st.heard.length, sd = t === "sd" && st.heard.length < 2;
+    const cls = o => !st.done ? (need || sd ? "dim" : "") : o === st.ans ? "right" : o === st.pick ? "wrong" : "dim";
+    const mk = o => st.done ? (o === st.ans ? I.check : o === st.pick ? I.close : "") : "";
+    const ch = (c, ko) => `<div class="cz-ch ${c}">${st.opts.map((o, i) => `<button${ko ? ' lang="ko"' : ""} class="${cls(o)}" data-cz="pick" data-i="${i}"${st.done ? " disabled" : ""}>${esc(o)}${mk(o)}</button>`).join("")}</div>`;
+    const len = st.opts ? Math.max(...st.opts.map(o => o.length)) : 0, koCls = !st.opts ? "" : len < 2 ? (st.opts.length > 4 ? "x" : "") : len < 4 ? (st.opts.length === 2 ? "w" : "one w") : "one k";
+    const tix = () => `<div class="cz-tix${st.opts.length === 2 ? " two" : ""}">${st.opts.map((k, i) => `<button class="cz-tk ${cls(k)}" data-cz="pick" data-i="${i}"${st.done ? " disabled" : ""}>${slip(...TK[k])}</button>`).join("")}</div>`;
+    const snd = () => `<div class="cz-snd">${st.opts.map((o, i) => `<div><button class="pl" data-cz="hear" data-s="${o}" data-i="${i}">${I.play}Sound ${i + 1}</button><button class="rd ${st.done ? (o === st.ans ? "right" : o === st.pick ? "wrong" : "") : i === st.sel ? "on" : ""}" data-cz="sel" data-i="${i}" aria-label="Choose sound ${i + 1}"${st.done ? " disabled" : ""}></button></div>`).join("")}</div>`;
+    const hint = need ? `<p class="cz-hint">Tap to play. Then choose.</p>` : "", fb = czFb(s, st), check = off => st.done ? "" : czB("Check", "check", 0, off);
+    let h;
+    if (t === "hl") h = `<h1 class="cz-q">Which one did you hear?</h1>${czListen(a, st.opts.length > 4)}${hint}${ch(koCls, 1)}`;
+    else if (t === "hm") h = `<h1 class="cz-q">What does it mean?</h1>${czListen(a)}${hint}${ch("one t")}`;
+    else if (t === "rm") h = `<h1 class="cz-q">What does this mean?<small>No sound this time.</small></h1><div class="cz-word${a.length > 4 ? " m" : ""}" lang="ko">${a}</div>${ch("one t")}`;
+    else if (t === "mw") h = `<h1 class="cz-q">Which ${a.includes(" ") && a.endsWith(".") ? "sentence" : "word"} means this?</h1><div class="cz-mean big">${esc(a)}</div>${ch(koCls === "" ? "w" : koCls, 1)}`;
+    else if (t === "sp") h = `<h1 class="cz-q">Which spelling is right?</h1><div class="cz-mean big">${esc(a)}</div>${ch("one w", 1)}`;
+    else if (t === "pc") h = `<h1 class="cz-q">How many are there?</h1><div class="cz-tk one">${slip(a, b)}</div>${ch("w", 1)}`;
+    else if (t === "ls") h = `<h1 class="cz-q">Which sound matches?<small>Play each one, then pick one.</small></h1><div class="cz-word${a.length > 4 ? " m" : ""}" lang="ko">${a}</div>${snd()}`;
+    else if (t === "st") h = `<h1 class="cz-q">${esc(a)}<small>Play each one, then pick what you would say.</small></h1>${snd()}`;
+    else if (t === "sd") h = `<h1 class="cz-q">Same or different?</h1><div class="cz-pair" style="margin-top:24px"><button data-cz="hear" data-s="${a}" data-i="0">${I.play}1</button><button data-cz="hear" data-s="${b}" data-i="1">${I.play}2</button></div>${sd && !st.done ? `<p class="cz-hint">Play both. Then choose.</p>` : ""}${ch("one t")}`;
+    else if (t === "ho") h = `<h1 class="cz-q">Which order did you hear?</h1>${czListen(a, 1)}${hint}${tix()}`;
+    else if (t === "ro") h = `<h1 class="cz-q">Which order is this?<small>No sound this time.</small></h1><div class="cz-word m" lang="ko">${a}</div>${tix()}`;
+    else if (t === "nx") h = `<h1 class="cz-q">What do you say next?</h1><div class="cz-bub"><button class="cz-say" data-cz="hear" data-s="${a}">${I.play}Listen</button></div><div class="cz-bub me">?</div>${hint}${ch("one k", 1)}`;
+    else if (t === "bd") { const gapAt = a.indexOf(" "), full = st.blocks.every(x => x.c && x.v);
+      h = `<h1 class="cz-q">Build the word you hear<small>${b ? `It means: ${esc(b)}. ` : ""}Tap letters to add them. Tap a block to clear it.</small></h1>${czListen(a, 1)}
+        <div class="cz-syl${st.blocks.length > 2 ? " s" : ""}">${st.blocks.map((x, i) => `<button lang="ko" class="${st.done ? (czBuilt(st)[i] === st.ans[i] ? "in" : "bad") : (x.c || x.v ? "in " : "") + (i === st.cur ? "cur" : "")}" data-cz="blk" data-i="${i}"${i === gapAt ? ' style="margin-left:14px"' : ""}${st.done ? " disabled" : ""}>${x.c && x.v ? hJoin(x.c, x.v) : (st.fixed ? "" : x.c) || x.v}</button>`).join("")}</div>
+        ${st.done ? "" : `${st.fixed ? "" : `<div class="cz-tiles">${st.cons.map(c => `<button lang="ko" data-cz="tile" data-v="${c}">${c}</button>`).join("")}</div>`}<div class="cz-tiles"${st.fixed ? "" : ' style="margin-top:10px"'}>${st.vows.map(c => `<button lang="ko" data-cz="tile" data-v="${c}">${c}</button>`).join("")}</div>`}
+        ${czMuteLine()}<div class="grow"></div>${fb}${check(!full)}`; }
+    else if (t === "mo") h = `<h1 class="cz-q">Ask for this</h1><div class="cz-tk one">${slip(...TK[a])}</div>
+        <div class="cz-line">${st.line.map((w, i) => `<button lang="ko" data-cz="unline" data-i="${i}"${st.done ? " disabled" : ""}>${w}</button>`).join("")}</div>
+        ${st.done ? "" : `<div class="cz-tiles w">${st.tiles.map(w => `<button lang="ko" class="${st.line.includes(w) ? "used" : ""}" data-cz="word" data-v="${w}"${st.line.includes(w) ? " disabled" : ""}>${w}</button>`).join("")}</div>`}
+        ${czMuteLine()}<div class="grow"></div>${fb}${check(st.line.length < 3)}`;
+    else if (t === "fx") h = `<h1 class="cz-q">This sentence doesn't match<small>${st.stage === 1 ? "Tap the word that is wrong." : "Choose the right word."}</small></h1><div class="cz-tk one">${slip(...TK[a])}</div>
+        <div class="cz-line c">${st.words.map((w, i) => `<button lang="ko" class="${st.sel === i ? "bad" : ""}" data-cz="fxw" data-i="${i}"${st.done || st.stage === 2 ? " disabled" : ""}>${w}</button>`).join("")}</div>
+        ${st.stage === 2 && !st.done ? `<div class="cz-tiles w">${st.tiles.map(w => `<button lang="ko" data-cz="fxt" data-v="${w}">${w}</button>`).join("")}</div>` : ""}`;
+    if (t === "bd" || t === "mo") return h;
+    const sndQ = t === "ls" || t === "st";
+    return `${h}${czMuteLine()}<div class="grow"></div>${fb}${sndQ ? check(st.sel == null) : ""}`;
+  }
+  function czWrapHtml() {
+    const L = run.L, r = cz.L[L.n] || { solo: [0, 0], ty: {}, miss: {} }, nx = czL(L.n + 1), pairs = Object.keys(r.miss).filter(k => CZ.pairs[k]);
+    const pr = k => `<b lang="ko">${k[0]}</b> and <b lang="ko">${k[1]}</b>`, row = (t, k) => { const x = r.ty[k] || [0, 0]; return x[1] ? czChk(`${t} · ${x[0]} of ${x[1]}`, x[0] < x[1]) : ""; };
+    const saved = czSaved ? "" : `<p class="cz-note">${I.alert}<span>This phone could not save your progress. It is kept only until the app is closed.</span></p>`;
+    const onward = nx ? czA(`${run.extraDone ? "Continue to lesson " + nx.n : "Next lesson"}`, `#/lesson/${nx.n}`) : czA("Back to Home", "#/");
+    if (run.extraDone) return `<h1 class="cz-q">Extra practice finished</h1><section class="cz-card">${czEye("This time")}${Object.entries(run.tally).map(([k, [a, b]]) => czChk(`${CZ.pairs[k] ? pr(k) : k === "drink" ? "The drink in an order" : k === "num" ? "The number in an order" : "The order of the words"} · ${a} of ${b}`, a < b)).join("")}
+        ${pairs.length ? `<p class="cz-p s">${pairs.length > 1 ? "These pairs also come" : "This pair also comes"} back in the next three lessons.</p>` : ""}</section>${saved}<div class="grow"></div>${onward}${czB(L.check ? "Take the checkpoint again" : "Do the last part again", "recheck", 1)}`;
+    if (L.check) { const pass = r.solo[0] >= L.pass;
+      return `<div class="cz-score">${r.solo[0]} <small>/ ${r.solo[1]}</small></div><h1 class="cz-q" style="margin-top:4px">${pass ? `Ready for lesson ${L.n + 1}` : "A little more practice first"}</h1>
+        <section class="cz-card">${czEye("By type of question")}${row("Hearing and picking letters", "hl")}${row("Matching written words to sounds", "ls")}${row("Building words from letters", "bd")}${row("Word meanings", "mean")}
+          ${pairs.length ? czEye(pass ? "Still mixed up" : "What to practice", 14) + pairs.map(k => czChk(`${pr(k)} · ${misses(r.miss[k])}.${pass ? " This pair comes back in the next three lessons." : " 2 minutes: listen, compare, 4 questions."}`, 1)).join("") : ""}</section>${saved}
+        <div class="grow"></div>${pass || !pairs.length ? onward : czB("Practice these now", "extra")}${pass ? (pairs.length ? czB("Practice these now", "extra", 1) : "") : pairs.length ? czA(`Continue to lesson ${L.n + 1}`, `#/lesson/${L.n + 1}`, 1) : czB("Take the checkpoint again", "recheck", 1)}`; }
+    if (L.order) { const need = [["ho", "Orders you heard"], ["ro", "Orders you read"], ["mo", "Order sentences you built"]], got = need.filter(([k]) => r.ty[k] && r.ty[k][0] === r.ty[k][1]), not = need.filter(x => !got.includes(x)), all = !not.length;
+      const line = ([k, t]) => `${t} · ${(r.ty[k] || [0, 0])[0]} of ${(r.ty[k] || [0, 0])[1]}`, kinds = ["drink", "num", "order"].filter(k => r.miss[k]);
+      return `<h1 class="cz-q">${all ? "You read, understood and built drink orders" : "Lesson 10 finished"}</h1>${all ? `<div class="cz-word m" lang="ko" style="margin-top:14px">주스 두 개 주세요</div>` : ""}
+        <section class="cz-card">${got.length ? czEye("What the app checked") + got.map(x => czChk(line(x))).join("") : ""}${not.length ? czEye("Needs more practice", got.length ? 14 : 0) + not.map(x => czChk(line(x), 1)).join("") : ""}
+          ${run.recs ? czEye("Practiced, not graded", 14) + czChk(`Saying the order out loud · ${plural(run.recs, "recording")}`, 1) : ""}</section>${saved}
+        <div class="grow"></div>${!all && kinds.length ? czB("Practice these again", "extra") + czA("Back to Home", "#/", 1) : onward}`; }
+    const back = [...L.words.filter(([w]) => r.miss["mean:" + w]).map(([w, m]) => `<b lang="ko">${w}</b> ${esc(m)}`), ...pairs.map(pr)];
+    return `<h1 class="cz-q">Lesson ${L.n} finished</h1><section class="cz-card">${czEye("Introduced today")}${L.new ? czLetters(L.new, [...L.new]) : ""}
+        ${L.words.length ? `<p class="cz-p" style="margin-top:10px">${L.words.map(([w]) => `<b lang="ko">${w}</b>`).join(" · ")}</p>` : ""}
+        ${czEye("On your own", 14)}<p class="cz-p" style="margin-top:4px">${r.solo[0]} of ${r.solo[1]} right</p>
+        ${back.length ? `${czEye("Comes back in review", 14)}<p class="cz-p" style="margin-top:4px">${back.join(" · ")}</p>` : ""}</section>${saved}
+      <div class="grow"></div>${nx ? onward + czA("Back to Home", "#/", 1) : onward}`;
+  }
+  function czOverHtml() { // the end of a review or of a round with two sounds
+    const nx = czNext1(), all = run.P[0].steps.filter(s => s.q && !s.extra).length;
+    if (run.kind === "rv") { const left = czDue().length;
+      return `<div class="cz-score">${run.right} <small>/ ${all}</small></div><h1 class="cz-q" style="margin-top:4px">Review finished</h1><p class="cz-tell c">What you missed comes back tomorrow. The rest comes back after a few days.</p><div class="grow"></div>${left ? czA(`Review ${plural(left, "more item")}`, "#/re/go") : nx ? czA(`Go to lesson ${nx.n}`, `#/lesson/${nx.n}`) : ""}${czA("Back to Review", "#/re", 1)}`; }
+    const [a, b] = run.tally.all || [0, 0];
+    return `<div class="cz-score">${a} <small>/ ${b}</small></div><h1 class="cz-q" style="margin-top:4px"><b lang="ko">${run.pair[0]}</b> and <b lang="ko">${run.pair[1]}</b></h1><div class="grow"></div>${czB("Once more", "again")}${czA("Back to Review", "#/re", 1)}`;
+  }
+  function czRvOpen() {
+    const steps = czDue().map(k => { const it = czRvItem(k); if (!it) { delete cz.rv[k]; return null; } return { q: it.q, mode: "rv", key: k, n: it.n }; }).filter(Boolean);
+    if (!steps.length) { czPut(); return false; }
+    run = { kind: "rv", n: 99, L: {}, P: [{ key: "rv", label: "Review", steps }], pi: 0, si: 0, right: 0, tally: {}, solo: [] }; czEnter(); return true;
+  }
+  function czDrillOpen(pair) {
+    const n = Math.max(0, ...CZ.lessons.filter(l => czDone(l.n)).map(l => l.n)), items = czPairItems(pair, n || 99, 10); if (!items.length) return false;
+    run = { kind: "drill", n: n || 99, L: {}, pair, P: [{ key: "drill", label: `${pair[0]} · ${pair[1]}`, steps: [{ explain: pair }, ...items.map(q => ({ q, mode: "drill" }))] }], pi: 0, si: 0, tally: {}, solo: [] }; czEnter(); return true;
+  }
+
+  /* ---------- tracing a letter: any stroke counts, nothing is judged ---------- */
+  function czPad() {
+    const cv = $(".cz-pad canvas"), g = cv.getContext("2d"), k = cv.width / cv.getBoundingClientRect().width; let on = false;
+    g.lineWidth = 9 * k / 2; g.lineCap = g.lineJoin = "round"; g.strokeStyle = "#30251E";
+    const at = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+    cv.onpointerdown = e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); on = true; g.beginPath(); g.moveTo(...at(e)); g.lineTo(...at(e)); g.stroke();
+      if (!run.st.drawn) { run.st.drawn = true; const b = $('[data-cz="wdone"]'); b.classList.remove("off"); b.removeAttribute("aria-disabled"); } };
+    cv.onpointermove = e => { if (!on) return; g.lineTo(...at(e)); g.stroke(); };
+    cv.onpointerup = cv.onpointercancel = () => { on = false; };
+  }
+
+  /* ---------- saying an order: record, then listen to both. Nothing is kept and nothing is judged ---------- */
+  let czRec = null;
+  function czRecCut() { if (czRec) { czRec.cut = true; try { czRec.mr.stop(); } catch {} } if (run && run.st && run.st.url) URL.revokeObjectURL(run.st.url); }
+  async function czRecTap() {
+    const me = run.step, st = run.st; if (czRec) { czRec.mr.stop(); return; }
+    let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { if (run && run.step === me) { st.phase = "nomic"; czDraw(); } return; }
+    if (!run || run.step !== me || czRec) { stream.getTracks().forEach(t => t.stop()); return; }
+    const chunks = []; let mr; try { mr = new MediaRecorder(stream); } catch { stream.getTracks().forEach(t => t.stop()); st.phase = "nomic"; czDraw(); return; }
+    const rec = czRec = { mr };
+    mr.ondataavailable = e => chunks.push(e.data);
+    mr.onstop = () => { stream.getTracks().forEach(t => t.stop()); if (czRec === rec) czRec = null; if (rec.cut || !run || run.step !== me) return;
+      st.url = URL.createObjectURL(new Blob(chunks, { type: mr.mimeType })); st.phase = "post"; run.recs++; czDraw(); };
+    mr.start(); st.phase = "rec"; czDraw();
+  }
+  const czMicOff = () => { if (!run || !run.step || !run.step.say) return false; run.st.phase = "nomic"; czDraw(); return true; }; // the phone refuses the microphone for good
+  function czSayHtml(s, st) {
+    const tk = `<div class="cz-tk one">${slip(...TK[s.say])}</div>`, ex = `<button class="cz-wv" data-cz="say" data-s="${tkSay(s.say)}">${I.play}<span>Example</span><i></i></button>`;
+    if (st.phase === "nomic") return `<h1 class="cz-q">Order this out loud</h1>${tk}<section class="cz-card">${czEye("The microphone is off for this app")}<p class="cz-p" style="margin-top:6px">You can still say it out loud and compare with the example by ear.</p></section>${ex}${czMuteLine()}<div class="grow"></div>${czB("Continue without recording", "next")}${czB("Try the microphone again", "rec", 1)}`;
+    if (st.phase === "post") return `<h1 class="cz-q">Order this out loud</h1>${tk}${ex}<button class="cz-wv mine" data-cz="mine">${I.play}<span>Your recording</span><i></i></button>${czMuteLine()}
+      <p class="cz-p s c">Listen to both. The app does not grade your speaking.</p><div class="grow"></div>${czB("Next", "next")}${czB("Record again", "rec", 1)}`;
+    return `<h1 class="cz-q">Order this out loud<small>Say it first. You will hear the example after.</small></h1>${tk}
+      <button class="cz-rec${st.phase === "rec" ? " on" : ""}" data-cz="rec" aria-label="${st.phase === "rec" ? "Stop" : "Record"}">${st.phase === "rec" ? I.stop : I.mic}</button><p class="cz-hint">${st.phase === "rec" ? "Recording. Tap to stop." : "Tap to record"}</p>
+      ${st.phase === "rec" ? "" : `<button class="cz-link" data-cz="say" data-s="${tkSay(s.say)}">Listen to the example first</button>`}${czMuteLine()}<div class="grow"></div>${czB("Continue without recording", "next", 1)}`;
+  }
+
+  /* ---------- taps ---------- */
+  document.addEventListener("click", e => {
+    const el = e.target.closest("[data-cz]"); if (!el) return;
+    const k = el.dataset.cz, v = el.dataset.v, i = +el.dataset.i, st = run && run.st;
+    if (el.getAttribute("aria-disabled") === "true") return;
+    if (k === "seen") { cz.seen = 1; czPut(); return route(); }
+    if (k === "start") { cz.start = v; czPut(); if (v === "new") route(); else location.hash = "#/wait"; return; }
+    if (k === "jamo") { czPick = v; return czLettersPage(); }
+    if (k === "say") return czPlay(el.dataset.s, el);
+    if (k === "anyway") { czSkipOk = true; return route(); }
+    if (!run) return;
+    if (k === "hear") { st.heard = [...new Set([...(st.heard || []), el.dataset.i || "0"])]; const was = $(".cz-hint"); czPlay(el.dataset.s, el);
+      if (run.step.q && !st.done && was && (run.step.q[0] !== "sd" || st.heard.length > 1)) { const m = st.mute; czDraw(); if (m) { const x = $(".cz-mute"); if (x) x.hidden = false; } } return; }
+    if (k === "quit") return sheet(run.kind === "lesson" ? "Leave this lesson?" : "Stop here?", `<p class="cz-p" style="margin:0 0 16px">${run.kind !== "lesson" ? "What you answered so far is kept." : run.P[run.pi].key === "solo" && run.L.check ? "The checkpoint starts again from its first question next time." : "You can pick up from this question next time."}</p><button class="btn" data-close>Keep going</button><div style="height:10px"></div><button class="btn line" data-cz="leave">Leave</button>`);
+    if (k === "leave") return closeSheet(() => { location.hash = run && run.kind !== "lesson" ? "#/re" : "#/"; });
+    if (k === "next") return st.done && run.step.q ? czAfter() : czNext();
+    if (k === "pick") { const q = run.step.q; if (st.done || ["hl", "hm", "ho", "nx"].includes(q[0]) && !st.heard.length || q[0] === "sd" && st.heard.length < 2) return; return czAnswer(st.opts[i]); }
+    if (k === "sel") { st.sel = i; return czDraw(); }
+    if (k === "check") { const t = run.step.q[0]; return czAnswer(t === "bd" ? czBuilt(st) : t === "mo" ? (st.line.join(" ") === st.ans ? st.ans : st.line.join("|")) : st.opts[st.sel]); }
+    if (k === "tile") { const b = st.blocks[st.cur]; if (!b) return; b[CHO.includes(v) ? "c" : "v"] = v; if (b.c && b.v) { const n = st.blocks.findIndex(x => !(x.c && x.v)); st.cur = n; } return czDraw(); }
+    if (k === "blk") { st.blocks[i] = { c: st.fixed ? "ㅇ" : "", v: "" }; st.cur = i; return czDraw(); }
+    if (k === "word") { if (st.line.length < 3) st.line.push(v); return czDraw(); }
+    if (k === "unline") { st.line.splice(i, 1); return czDraw(); }
+    if (k === "fxw") { if (i !== st.bad) return czAnswer("word"); st.sel = i; st.stage = 2; return czDraw(); }
+    if (k === "fxt") { if (v === st.fix) st.words[st.bad] = v; return czAnswer(v === st.fix ? "ok" : "fix"); }
+    if (k === "wclear") { st.drawn = false; return czDraw(); }
+    if (k === "wdone") { run.wrote = true; return czNext(); }
+    if (k === "rec") return czRecTap();
+    if (k === "mine") { if (st.url) { czSnd.pause(); czSnd.src = st.url; czSnd.play().catch(() => {}); } return; }
+    if (k === "extra") { const r = cz.L[run.n], kinds = Object.keys(r.miss).filter(x => CZ.pairs[x] || ["drink", "num", "order"].includes(x)); run.extra = true; run.extraDone = false; run.tally = {}; run.P.find(p => p.key === "redo").steps = czRedo(kinds, run.L, 4); return czGo("redo"); }
+    if (k === "recheck") { run.solo = []; run.fin = false; run.extra = run.extraDone = false; return czGo("solo"); }
+    if (k === "again") { const p = run.pair; return czDrillOpen(p); }
+  });
+
+  /* ---------- the course's addresses ---------- */
+  let czSkipOk = false;
+  if (qs.has("czt")) window.__cz = () => run; // for the walk-through test
+  function czStop() { if (run) { clearTimeout(run.timer); czRecCut(); } czSnd.pause(); run = null; }
+  function czRoute(a, b, c) { // draws the page and says how it is framed, or nothing when the address is not the course's
+    czStop(); if (!demo) cz = czGet();
+    const tab = nav => ({ nav }), sub = nav => ({ nav, sub: true }), bare = { bare: true };
+    if (a !== "lesson") czSkipOk = false;
+    if (!a) { if (!cz.start) { czStartPage(); return bare; } czHome(); return tab("home"); }
+    if (a === "wait") { czWait(); return bare; }
+    if (a === "course") { if (b === "h1") { czUnit(); return sub("course"); } if (b === "h") { czStage(); return sub("course"); } czMap(); return tab("course"); }
+    if (a === "lesson" && czL(b)) { const l = czL(b), nx = czNext1(), at = cz.at && cz.at.n === l.n ? cz.at : null;
+      if (!at && nx && nx.n < l.n && !czSkipOk) { czSkipPage(l, nx); return sub("course"); }
+      czSkipOk = false; czOpen(l.n, at); return bare; }
+    if (a === "re") { if (b === "go") { if (czRvOpen()) return bare; } else if (b === "p" && c) { let p = c; try { p = decodeURIComponent(c); } catch {} if (CZ.pairs[p] && czDrillOpen(p)) return bare; } czReviewPage(); return tab("review"); }
+    if (a === "me") { if (b === "letters") { czLettersPage(); return sub("me"); } if (b === "words") { czWordsPage(); return sub("me"); } czMe(); return tab("me"); }
+    if (a === "about") { czAbout(b); return bare; }
+    if (a === "earlier") { czEarlier(); return sub("me"); }
+    return null;
+  }
+  /* ==== /course ==== */
+
   /* ---------- routes ---------- */
   const trail = []; // pages visited, so a back arrow goes back instead of adding a page
   function route() {
@@ -1274,7 +1856,6 @@
     hush(); dropSheet();
     const h = here(), start = !entered; entered = true;
     // the app was closed in the middle of the quick check: it opens there again. From there back leads to the question before it
-    if (start && h === "#/" && fresh() && ls.get("level") === "some") { location.replace("#/check"); return; }
     if (h !== `#/learn/${hEnded}`) hEnded = 0; // a step's result is shown once, until it is left
     if (trail[trail.length - 2] === h) trail.pop(); else if (trail[trail.length - 1] !== h) trail.push(h);
     draw(h);
@@ -1285,8 +1866,11 @@
   function hush() { contStop(); stopAll(); stopRec(); stopMine(); if (view) clearTimeout(view.timer); quiz = ear = null; qAudio.pause(); sayAudio.pause(); }
   let entered = false; // a page was shown since the app was opened
   function draw(h) { // the page for this address
-    const [, a, b, c, d] = h.slice(1).split("/"), lv = !a && fresh(), favs = a === "fav" ? store.get("fav").slice().reverse().map(sent).filter(Boolean) : [];
-    view = null; let nav = "home", bare = true; if (a !== "review") rounds = {};
+    const [, a, b, c, d] = h.slice(1).split("/"), lv = false, favs = a === "fav" ? store.get("fav").slice().reverse().map(sent).filter(Boolean) : [];
+    view = null; let nav = "me", bare = true; if (a !== "review") rounds = {};
+    const cr = czRoute(a, b, c); // the course's own pages; everything below is the practice from before it, under Me
+    if (cr) { document.body.className = `cz v-${a || "home"}${cr.bare ? " bare" : ""}${cr.sub ? " cz-sub" : ""}`;
+      document.querySelectorAll("[data-nav]").forEach(el => { const on = el.dataset.nav === cr.nav; el.classList.toggle("on", on); on ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current"); }); return; }
     if (a === "first" && FS_ALL.includes(+b) && fresh()) follow("first"); // someone new who comes by a link begins what they open
     if (lv) { bare = false; levels(); } // someone new: how much Hangul they read, before home
     else if (a === "c" && C.cats.some(x => x.id === b)) { const k = C.cats.find(x => x.id === b); study({ title: esc(k.tr), items: byCat(b), base: `#/c/${b}`, back: `#/g/${k.group}`, sel: +c, cat: b }); }
@@ -1308,6 +1892,7 @@
       else if (a === "learning") { nav = a; learning(); }
       else if (a === "ask") { nav = a; ask(); }
       else home();
+      if (["practice", "saved", "fav", "learning", "ask"].includes(a)) app.insertAdjacentHTML("afterbegin", `<a class="back" href="#/earlier" data-back>${I.back}<span>Earlier practice</span></a>`);
     }
     document.body.className = `v-${lv ? "level" : a === "first" ? "fs" : a || "home"}${bare ? " bare" : ""}${view && !view.mini ? " v-study" : ""}`;
     document.querySelectorAll("[data-nav]").forEach(el => { const on = el.dataset.nav === nav; el.classList.toggle("on", on); on ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current"); });
@@ -1759,7 +2344,7 @@
     if (!msg) return;
     if (asked[msg.lang]) asked[msg.lang](msg.ok);
     if (msg.remind === false) { const s = $("[data-set=remind]"); if (s) { s.checked = false; $("[data-set=time]").parentElement.hidden = true; } }
-    if (msg.mic === false) { mic = "off"; micLeft = false; if (view && view.g) renderRec(); else askOk(`${t_("fs_mic_off")} ${t_("fs_mic_set")}`, t_("fs_open_set"), () => NATIVE.openSettings()); }
+    if (msg.mic === false) { mic = "off"; micLeft = false; if (czMicOff()) return; if (view && view.g) renderRec(); else askOk(`${t_("fs_mic_off")} ${t_("fs_mic_set")}`, t_("fs_open_set"), () => NATIVE.openSettings()); }
   };
   // back from the phone's settings: it can be tried again. The page is also out of sight for a moment while the phone asks, but that is before the answer "off"
   document.addEventListener("visibilitychange", () => {
